@@ -522,6 +522,12 @@
   /* #viewbtn (footer, 2026-09-30): .seg button's own 36px (below) is below the
      footer's 44px touch floor — this wins on class-count specificity. */
   footer .seg button { min-height: 44px; }
+  /* a song in two versions: the switch beside Play, and the same choice in Share link */
+  #eraswitch { flex: none; }
+  @media (max-width: 480px) { #transport.versions { flex: 0 1 auto; flex-wrap: wrap; } } /* a phone: the bar and beat go under the buttons, not off the edge */
+  #eraswitch button, #shVersion button { min-height: 44px; white-space: nowrap; }
+  #shVersion .seg { width: max-content; max-width: 100%; }
+  #shVerNote { font-size: 0.8125rem; line-height: 1.45; color: var(--text); margin: 8px 0; }
 
   /* the velocity lane (2026-10-04, DAW shortlist F4): a strip under the roll
      band — View ▾ → Panels → Velocity lane, off by default; drawVelLane()

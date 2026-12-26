@@ -208,12 +208,13 @@ export const APP_REPO = SITE_REPO;
 export const PUBLIC_BASE = SITE_URL;
 export function publicBase() { return /^https?:/.test(S.APP_BASE) ? S.APP_BASE : PUBLIC_BASE; }
 // "" when there is no public player to link to (the store build: SITE_URL is blank there)
-export function shareLinkFor(path, repo) {
+export function shareLinkFor(path, repo, era) { // era: the version it opens with, for a song that has two (model/eras.js); left out, the song's one address
   if (!publicBase()) return "";
   const u = new URL(songShareURL(path, publicBase()));
   const base = LINK_SONGS || (cfg().songsBase ? cfg().songsBase.replace(/\/+$/, "") : null);
   const where = repo || (base ? linkRepoLabel(base) : (cfg().songsRepo !== APP_REPO ? cfg().songsRepo : null)); // published elsewhere → say where
   if (where && where !== APP_REPO) u.searchParams.set("songs", where);
+  if (era) u.searchParams.set("v", era);
   return u.href;
 }
 // The songs repo's README lists its songs as player links, so the repo page IS

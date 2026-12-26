@@ -120,6 +120,8 @@ import { mixerIsOpen } from "../ui/mixer.js";
 import { renderMixer } from "../ui/mixer.js";
 import { MIX_REVSIZE_DEF, MIX_REVSIZE_MIN, MIX_REVSIZE_MAX, FX_EQ_MAX } from "../model/rollnotes.js";
 import { setHideDrumTracks } from "../ui/trackbar.js";
+import { setSongEra } from "../ui/trackbar.js";
+import { hasEras, heardEra } from "../model/eras.js";
 import { renameTrack } from "../ui/trackbar.js";
 import { songGroups, groupNamed, groupNameClean, setTracksGroup, showOnlyTracks, showAllTracks, setTracksFlag, hearOnlyTracks, setAutoGroups, autoGroupsCaveat } from "../ui/groups.js";
 import { updateTrackGains } from "../audio/engine.js";
@@ -1843,6 +1845,15 @@ function askViewParts(v) {
   if (list.length === 1 && full(list[0]) && !taken(list[0])) return [];
   return [...new Set(list.map(one))];
 }
+// song_version: the switch 8-bit | 16-bit beside Play, on a song that has both. Not saved, no undo step.
+export function askSongVersion(a) {
+  const m = /^(8|16)[\s-]?(?:bit)?$/i.exec(String(a && a.version || "").trim());
+  if (!m) throw new Error("version must be 8-bit or 16-bit");
+  if (!S.song || !hasEras()) return {ok: false, note: "this song has one version, so there is nothing to switch"};
+  setSongEra(m[1] + "-bit");
+  if (heardEra() !== m[1] + "-bit") return {ok: false, note: "not switched: a recording is running"};
+  return {ok: true, note: "the " + heardEra() + " version is on"};
+}
 // hide_drum_tracks (View › Display "Hide drum tracks"): the session switch that
 // hides every drum track (trackIsDrums) from the roll, score and lanes. It sets
 // no track: directive and no undo step — nothing about the song changes.
@@ -2027,7 +2038,7 @@ export async function askSongFile(a) {
   if (!S.song || !S.songKey) throw new Error("no song open");
   if (!catalogHas(S.songKey)) return {ok: true, note: "this song only lives on this device — Publish it first, then ask again"};
   const link = shareLinkFor(S.songKey);
-  return link ? {ok: true, note: "Share link: " + link} : {ok: false, note: "This edition has no public web player, so songs have no share links."};
+  return link ? {ok: true, note: "Share link: " + link + (hasEras() ? "; with the 8-bit version on: " + shareLinkFor(S.songKey, undefined, "8-bit") + "; with the 16-bit version on: " + shareLinkFor(S.songKey, undefined, "16-bit") : "")} : {ok: false, note: "This edition has no public web player, so songs have no share links."};
 }
 // ---- set_pref (docs/ai-parity.md §5 batch 8, 2026-10-05): device prefs —
 // localStorage, same layer the Settings sheet's own checkboxes/selects use

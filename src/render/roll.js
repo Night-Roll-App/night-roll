@@ -1,3 +1,4 @@
+import { trackInEra } from "../model/eras.js";
 import { S, prof } from "../state.js";
 import { PLAYER } from "../edition.js";
 import { chordBandText } from "../model/rollnotes.js";
@@ -252,6 +253,7 @@ export function curTick() {
 // every drum track without touching a directive — the song file and its annotations never change;
 // or a group's Only view (S.viewOnly, ui/groups.js), session only as well
 export function trackShown(ti) {
+  if (!trackInEra(ti)) return false; // a song in two versions: the roll, the score and the lists hold the one that is on (model/eras.js)
   if (S.trackState[ti] && S.trackState[ti].hidden) return false;
   if (S.viewOnly && !S.viewOnly.includes(ti)) return false;
   return !(S.hideDrums && S.song && S.song.tracks[ti] && trackIsDrums(ti));

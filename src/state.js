@@ -319,6 +319,8 @@ export const S = {
   autoGroups: localStorage.getItem("nr-auto-groups") !== "0", // View › Display "Instrument groups" (ui/groups.js): a capture's automatic instrument groups; this device, on by default
   viewOnlyPrev: null, // the roll's {y, rowH} from before Only fitted it to the shown tracks; Only off puts it back. Never saved
   viewOnlyGroup: null, // the lower-cased name of the group whose O lit S.viewOnly (null = the select strip's Show only): Only follows that group (ui/groups.js followOnlyGroup)
+  era: null, // a song with two versions, 8-bit and 16-bit (model/eras.js): the one the switch was put on; null = as the link says, else the one the song started as. Never saved, never an undo step
+  linkEra: null, // {path, era}: the version a link asked for (?v=8-bit), for that song only; a tap on the switch or another song ends it
   viewOnly: null, // track groups' Only / Show only (ui/groups.js): the track indices the roll shows, null = all; this session, never saved, cleared when a song opens
   trackPick: null,// track groups' select mode (ui/groups.js): the ticked track indices, null = off; never saved
   trackPickLpAt: 0, // when the last long press fired: the click that ends it is not a tap

@@ -1,3 +1,4 @@
+import { trackInEra } from "../model/eras.js";
 import { S } from "../state.js";
 import { chip } from "./chip.js";
 import { chipPartTrack } from "./chip.js";
@@ -35,9 +36,10 @@ const GAIN_FLOOR = 1e-4; // −80 dBFS: under it a ratio of two samples says mor
 export function stemList() {
   if (!S.song) return [];
   const console_ = chipSoundingTracks(), parts = Object.keys(chip.buffers || chip.pcm || {});
-  const anySolo = S.trackState.some(s => s.solo);
+  const anySolo = S.trackState.some((s, i) => s.solo && trackInEra(i));
   const pad = Math.max(2, String(S.song.tracks.length).length), out = [];
   S.song.tracks.forEach((tr, ti) => {
+    if (!trackInEra(ti)) return; // a song in two versions: the one that is on is what is exported
     const st = S.trackState[ti] || {};
     const why = !trackAudible(ti) ? (anySolo ? "not soloed" : "muted") : st.hidden ? "hidden" : null;
     // console parts that play through this track without being it (the NES sample channel on an older capture): a voice

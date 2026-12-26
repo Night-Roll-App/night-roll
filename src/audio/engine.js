@@ -1,4 +1,5 @@
 import { S, prof } from "../state.js";
+import { heardEra, trackInEra } from "../model/eras.js";
 import { audioSessionType } from "../platform/native.js";
 import { audioSessionNow } from "../platform/native.js";
 import { logDebug } from "../hooks.js";
@@ -12,6 +13,10 @@ import { fxTrackWire } from "./fx.js";
 import { fxSync } from "./fx.js";
 
 export function trackAudible(ti) { // what you HEAR: mute and solo (they never hide notes — DAW habit, 2026-09-29)
+  if (heardEra()) { // a song in two versions: one is heard, and a solo holds inside its own
+    if (!trackInEra(ti)) return false;
+    return S.trackState.some((s, i) => s.solo && trackInEra(i)) ? S.trackState[ti].solo : !S.trackState[ti].muted;
+  }
   const anySolo = S.trackState.some(s => s.solo);
   return anySolo ? S.trackState[ti].solo : !S.trackState[ti].muted;
 }

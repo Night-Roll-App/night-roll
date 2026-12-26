@@ -1,0 +1,2 @@
+- A song can have two versions, 8-bit and 16-bit, written in the iPad app. The web player opens it with the version it started as and shows a switch beside Play: flip it, also while the song plays, and you hear and see the other one. Before, both played at once.
+- A link to each version: File, Share link has the song's one address, and the same address opening with the 8-bit or with the 16-bit version on. Old links keep working, and songs with one version look and sound as before.

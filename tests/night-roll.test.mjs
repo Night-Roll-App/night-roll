@@ -3350,6 +3350,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   // one recognizable keyword per shipped feature; a missing one means the
   // help sheet silently drifted from the app (it happened to the key dial)
   const FEATURES = [
+    "A song in two versions, 8-bit and 16-bit", "A link to each version",
     "Game covers in File → Open",
     "The Mac away from home (the relay)",
     "a dragged folder",

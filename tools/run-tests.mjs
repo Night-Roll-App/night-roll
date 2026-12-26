@@ -33,6 +33,7 @@ const FILES = [
   "open-in", // the Retro Player's Open in Night Roll and the example both apps read (retro-player#31)
   "rating", // the Retro Player's good moment for the App Store's rating prompt (to-do #2655)
   "ps-first-sound", // PS1 / PS2 first sound within 3 s of Play, timed (night-roll#29)
+  "song-versions", // a song in two versions, 8-bit and 16-bit: the link, the switch, one version at a time (nr#139)
   "system-names", // no game-system or maker name outside src/systems.js, and none in a package made with the switch off (to-do #2696)
   "learning-rule", // Learning mode never prints, exports or tells the AI a key or meter he did not set (to-do #2934)
   "score-read", // the page reads as a musician writes it: triplets, beams, bar lines, staff names (to-do #2939)

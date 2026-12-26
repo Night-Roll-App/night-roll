@@ -16,6 +16,7 @@ import { S } from "../state.js";
 import { folderOnly } from "../platform/folder.js";
 import { armAlbumLink } from "./album.js";
 import { albumParamFromURL } from "../platform/base.js";
+import { eraFromURL } from "../model/eras.js";
 import { updateSongBtnImpl as updateSongBtn } from "../ui/chrome.js";
 import { reflectSongURL } from "./song.js";
 import { loadSong } from "./song.js";
@@ -102,6 +103,7 @@ export function boot() {
     armAlbumLink(typeof location !== "undefined" ? albumParamFromURL(location.href) : null, S.currentPath);
     if (!S.albumRun && !qsong && lastAlbum && S.currentPath === last) armAlbumLink(lastAlbum, S.currentPath);
     updateSongBtn();
+    { const e = qsong ? eraFromURL(location.href) : null; S.linkEra = e ? {path: S.currentPath, era: e} : null; } // ?v=8-bit: the version to open with
     reflectSongURL(S.currentPath); // the address bar is the share link from the first frame: path form, never ?song=
     // a dead link (moved/renamed song in ?song= or a stale last-song) must not
     // strand you on a blank page: warn, then fall back to something that exists

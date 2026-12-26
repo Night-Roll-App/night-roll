@@ -48,6 +48,7 @@ import { askHearSound } from "./tools.js";
 import { askMarkDrums } from "./tools.js";
 import { askSelectTrackNotes } from "./tools.js";
 import { askHideDrumTracks } from "./tools.js";
+import { askSongVersion } from "./tools.js";
 import { askGroupTracks, askShowGroup } from "./tools.js";
 import { askView } from "./tools.js";
 import { askKeepThat } from "./tools.js";
@@ -339,6 +340,10 @@ export const ASK_ACTIONS = [
    example: "Hide the drum tracks.", say: "Say hide or show the drum tracks (or leave it and I flip it).",
    spec: "hide_drum_tracks {on?}: on is yes (hide every drum track from the roll, score and lanes), no (show them again), or left out to flip the switch — the SAME \"Hide drum tracks\" switch as View ▾ → Display. It lasts this session only and covers songs opened later; it writes no annotation and changes nothing in the song (a track's own H, saved with the song, is separate). Drum tracks are the ones the app treats as drums (a kit, channel 10, or the Drums checkbox ticked in its voice menu). Still plays unless a track is muted.",
    run(a) { return askHideDrumTracks(a).note; }},
+  {name: "song_version", args: "version", gloss: "switch a song between its 8-bit and 16-bit version", quiet: true,
+   example: "Play me the 8-bit version.", say: "Say 8-bit or 16-bit.",
+   spec: "song_version {version}: version = 8-bit | 16-bit, on a song whose tracks are in two versions: the SAME as the switch 8-bit | 16-bit beside Play. One version is heard and shown at a time, also while it plays; nothing in the song changes, it is not saved and never an undo step. A song with one version has no switch, and its note says so. Making a second version is only in the iPad app (File, Add an 8-bit or 16-bit version).",
+   run(a) { return askSongVersion(a).note; }},
   {name: "coach_comments", args: "op? text?", gloss: "read the coach's comments on this song, or import pasted ones",
    example: "What did she say about bar 5?", say: "Ask for her comments (\"what did the coach say?\"), or paste what she sent and say \"import these\".",
    spec: "coach_comments {op?, text?}: op read (the default) lists the open song's coach comments exactly as she wrote them — \"bar.beat · name · time: text\", one per line; op import adds the pasted text to them (lines like \"bar 12: text\", or the JSON of the share page; duplicates are skipped; nothing already there is changed). They are HERS, kept in <song>.comments.json beside the song and never in his annotations, and they are NOT in your context block: use this ONLY when the user asks what she said or asks you to import them. Then relay her words as written — add your own view, chord name, key or answer only when the user asks for it (in Learning mode under THE RULE: a hint first, then say it when he insists).",
