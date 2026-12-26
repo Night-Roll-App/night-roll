@@ -101,7 +101,7 @@ test("retro lanes: Lanes, Note grid and Scopes are one choice of three with one 
   assert.equal(app.el("planehint").textContent, "This song has no voices to show.");
   assert.equal(app.el("pviewscopes").getAttribute("aria-label"), "Scopes. This song has no voices to show.");
   put(app, [{name: "pulse1", notes: N()}], "albums/nes/castle-quest/track-03.mid");
-  assert.deepEqual([lit(app), shows(app), app.el("planehint").textContent, app.el("pviewscopes").getAttribute("aria-label")], [["scopes"], [true, false], "", "Scopes"]);
+  assert.deepEqual([lit(app), shows(app), app.el("planehint").textContent, app.el("pviewscopes").getAttribute("aria-label")], [["scopes"], [true, false], "Press Play to see the waves.", "Scopes"]);
   // the two memories of before become the one: Scopes on wins (it lay over the others), off leaves the other
   for (const [notes, view, want] of [["grid", "scopes", "scopes"], [null, "scopes", "scopes"], ["grid", "roll", "grid"], [null, "roll", "lanes"], [null, "weird", "lanes"], ["grid", null, "grid"]]) {
     const storage = {"ff1roll-mode": "learning", ...(notes && {"nr-player-notes": notes}), ...(view && {"nr-player-view": view})};

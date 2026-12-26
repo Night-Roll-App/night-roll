@@ -55,13 +55,6 @@ test("ipad player: Space plays, the arrows skip, the editor's keys do nothing, a
   assert.equal(key("Enter", {tag: "BUTTON"}), "");
 });
 
-test("ipad player: four voices' scopes are two by two upright, and a phone's stay as they were", async () => {
-  const app = await createApp({edition: "player"}), cols = (n, w, h) => app.run("scopeGrid(" + [n, w, h].join() + ").cols");
-  assert.deepEqual([cols(4, 1000, 1150), cols(4, 796, 900), cols(4, 654, 850), cols(4, 483, 1100)], [2, 2, 2, 2]);
-  assert.equal(cols(4, 1342, 800), 4, "on its side");
-  assert.deepEqual([cols(4, 366, 600), cols(4, 820, 300), cols(4, 932, 350)], [2, 3, 4], "an iPhone, upright and on its side");
-});
-
 test("ipad player: the speed button starts at the song's own speed and offers it among its steps", async () => {
   const app = await createApp({edition: "player"});
   assert.deepEqual(j(app.run("PLAYER_SPEEDS")), [50, 75, 100, 125, 150]);

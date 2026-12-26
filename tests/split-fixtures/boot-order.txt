@@ -563,6 +563,8 @@ document.addEventListener("visibilitychange", () => scopesSync());
 window.addEventListener("pagehide", () => scopesStop());
 window.addEventListener("pageshow", () => scopesSync());
 window.addEventListener("resize", () => { if (S.scope.view === "scopes") scopesSync(); });
+const box = document.getElementById("playerscopes");
+box.addEventListener("scroll", () => { if (!box.hidden) S.lanes.top = box.scrollTop; }, {passive: true});
 notesSetView(notesPrefLoad(), false);
 if (!PLAYER) return;
 const was = findStored(FIND_KEY);
@@ -579,7 +581,7 @@ window.addEventListener("keydown", e => {
 if (!PLAYER) return;
 laneEl("pviewreset").addEventListener("click", () => notesZoomReset());
 const box = laneEl("playerlanes");
-box.addEventListener("scroll", () => { S.lanes.top = box.scrollTop; if (!S.lanes.raf) lanesDraw(); }, {passive: true});
+box.addEventListener("scroll", () => { if (box.hidden) return; S.lanes.top = box.scrollTop; if (!S.lanes.raf) lanesDraw(); }, {passive: true});
 window.addEventListener("resize", () => lanesSync());
 initLanesPinch(box);
 lanesSync();
