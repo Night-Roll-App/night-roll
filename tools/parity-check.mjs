@@ -101,7 +101,7 @@ export function webScriptCount(js) {
 // A control's id: accessibilityIdentifier("x"), an `id: "x"` argument, or the first argument of the menu helpers.
 const IPAD_ID = [/accessibilityIdentifier\(\s*"((?:[^"\\]|\\.)*)"/g, /\b(?:id|closeID|meterID|buttonId)\s*:\s*"((?:[^"\\]|\\.)*)"/g];
 // Things a finger can use. A new one with no id still moves the file's count.
-const IPAD_CONTROL = /\b(?:Button|Toggle|Picker|Slider|Stepper|TextField|TextEditor|SecureField|Menu|Link|ShareLink|DatePicker|ColorPicker|WebButton|NRBarButton|NRMenuItem|NRMenuChoice)\s*[({]|\.(?:onTapGesture|onLongPressGesture|contextMenu|swipeActions|gesture|simultaneousGesture|highPriorityGesture)\b/g;
+const IPAD_CONTROL = /\b(?:Button|Toggle|Picker|Slider|Stepper|TextField|TextEditor|SecureField|Menu|Link|ShareLink|DatePicker|ColorPicker|WebButton|NRBarButton|NRMenuItem|NRMenuChoice|NightRollMenu|NightRollPicker|MenuRow|MenuToggle|MenuChoices|Submenu)\s*[({]|\.(?:onTapGesture|onLongPressGesture|contextMenu|nightRollContextMenu|swipeActions|gesture|simultaneousGesture|highPriorityGesture)\b/g;
 // A file's own view helpers (`private func item(_ id: String, _ label: String, …) -> some View`): each call draws a
 // control, and the argument in the helper's `id` or `key` place is that control's id.
 const HELPER = /\bfunc\s+([a-z]\w*)\s*\(/g;
