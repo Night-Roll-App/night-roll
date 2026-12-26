@@ -180,6 +180,7 @@ silently.
 | Drums checkbox (voice menu; was These are drums / Not drums — the track: annotation's `drums` field) | — | yes — one undo, works on a capture too | `mark_drums {track, drums: yes\|no\|auto}` | S |
 | Track groups: Group… in select mode (the ☐ chip, or Select several in a chip's ▾ menu), open group's Only button / hold menu Show only = a session view, never saved (Josh #1345) | — | yes — group/hide/solo one undo, works on a capture too; only = a view, no undo | `group_tracks {group, tracks}`, `show_group {group?, only?, hide?, solo?}`, `set_track {group}` | S |
 | Hide drum tracks (View ▾ → Display; session only, no annotation) | — | yes — nothing in the song changes | `hide_drum_tracks {on?}` | S |
+| 8-bit \| 16-bit beside Play, on a song in two versions (not saved) | — | yes — nothing in the song changes | `song_version {version}` | S |
 | View type Roll / Tracks / Score, and one instrument alone (Show only) | yes: the `view:` line, with "showing only …" | yes: nothing in the song changes, no undo step. The iPad app adds Score: pages to the same action (turn to a page or bar, staff size, Full screen, Hide empty staves, Page colours; `nativeOnly` in its AppTools.swift); the web score scrolls and says so | `view {as?, part?}` (iPad also `page? bar? size? full_screen? hide_empty? colours?`) | S |
 | Reorder tracks in the mixer | — | no — one drag; rare | — | — |
 | ＋∿ audio track (recording) | — | no — needs a file pick, which only your tap can open | — | — |
