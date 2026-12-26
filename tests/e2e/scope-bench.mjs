@@ -8,6 +8,22 @@
 
 export const BENCH_SONG = ["Ambush", "albums/originals/lantern-keep/ambush.mid"];
 
+// a made-up song of `n` voices (the repo's own have fewer): a MIDI file served at SCOPES_SONG(n), long notes low and high
+export const SCOPES_SONG = n => ["Voices " + n, `albums/originals/lantern-keep/voices-${n}.mid`];
+export function scopesMidi(n) {
+  const str = s => [s.length, ...Buffer.from(s)], u32 = x => [x >>> 24, x >>> 16 & 255, x >>> 8 & 255, x & 255];
+  const names = ["triangle", "pulse1", "pulse2", "noise"], chunk = d => [...Buffer.from("MTrk"), ...u32(d.length), ...d];
+  const tracks = Array.from({ length: n }, (_, i) => {
+    const d = [0, 0xff, 3, ...str(i < 4 ? names[i] : "wave" + (i - 3))], ch = i % 9, p = i ? 45 + i % 24 : 28; // the triangle holds the lowest E of a bass, 41 Hz
+    for (let k = 0; k < 20; k++) d.push(0, 0x90 | ch, p, 90, 0x9e, 0x00, 0x80 | ch, p, 0); // 8 beats each
+    return chunk([...d, 0, 0xff, 0x2f, 0]);
+  });
+  return Buffer.from([...Buffer.from("MThd"), ...u32(6), 0, 1, 0, n + 1, 1, 0xe0, ...chunk([0, 0xff, 0x51, 3, 7, 0xa1, 0x20, 0, 0xff, 0x2f, 0]), ...tracks.flat()]);
+}
+export async function routeScopesSongs(page) {
+  await page.route("**/voices-*.mid*", r => r.fulfill({ contentType: "audio/midi", body: scopesMidi(+/voices-(\d+)/.exec(r.request().url())[1]) }));
+}
+
 // open index.html at `base` as the player edition; every request off `base` is refused (no network, no archive render)
 export async function openPlayer(page, base) {
   const origin = new URL(base).origin;
@@ -29,13 +45,13 @@ async function audioFor(page, secs) {
 }
 
 // play the song, Scopes on (or the roll, `scopes: false`), measure for `seconds` of audio → the figures
-export async function scopeBench(page, { seconds = 10, scopes = true } = {}) {
-  await page.evaluate(s => playerQueueStart([s], 0), BENCH_SONG);
+export async function scopeBench(page, { seconds = 10, scopes = true, song: pick = BENCH_SONG } = {}) {
+  await page.evaluate(s => playerQueueStart([s], 0), pick);
   await page.waitForFunction(() => playing && audio && audio.state === "running", null, { timeout: 30000 });
   // a fresh profile's first boot opens the player sheet (the library) over the roll; the run is about the view under it
   await page.evaluate(() => playerSheetClose());
   await page.waitForFunction(() => !document.getElementById("playersheet").classList.contains("on"), null, { timeout: 15000 });
-  if (scopes && await page.getAttribute("#playerview", "aria-pressed") !== "true") await page.click("#playerview");
+  if (scopes) await page.click("#pviewscopes");
   if (scopes) await page.waitForFunction(() => scope.running && scope.taps.length > 0, null, { timeout: 15000 });
   await audioFor(page, 2); // past the first notes' setup: measure the steady state
   await page.evaluate(() => {

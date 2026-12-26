@@ -13678,8 +13678,9 @@ tunes from the person's own library with four games each. `src/player/blind-game
 
 Module `src/player/lanes.js`; `#playerlanes` lies over the roll inside `#rollwrap`, `#pviewbar` is a row of its own above it.
 - **Every song** shows lanes (`lanesWanted`), from Discover or imported, whatever its console. Until to-do #2829 only a
-  Discover track did. Default: lanes. `#pviewbar`'s **Lanes | Note grid** (`notesSetView`) is one choice for all songs, kept in
-  localStorage `nr-player-notes`; the note grid is Night Roll's roll.
+  Discover track did. Default: lanes. `#pviewbar`'s **Lanes | Note grid | Scopes** (`notesSetView`, in scopes.js) is one choice for all songs, kept
+  in localStorage `nr-player-notes` ("grid", "scopes" or nothing); the note grid is Night Roll's roll. `S.lanes.view` is the choice,
+  `notesShown()` what is on the screen: a song with no voices shows the lanes and the line says why; Scopes is back with the next.
 - **A lane per voice** (`laneVoices`): a "voiceN kit" track shares voiceN's lane, one sound on the console. A recording's
   pieces show as blocks. Lanes are at least 56 px tall, so many voices scroll; only those near the screen are drawn.
 - **Names**: `laneNames(song)` is the one place that turns "pulse1", "voice0", "dpcm" or "ch 10 prog 0 kit" into words; the
@@ -13697,10 +13698,15 @@ Module `src/player/lanes.js`; `#playerlanes` lies over the roll inside `#rollwra
 
 ## Scopes: each voice's wave (Retro Player, retro-player#16, 2026-12-21)
 
-Plan and reviews: docs/plans/2026-12-21-retro-scope.md. Module `src/player/scopes.js` (layer 4); `#playerview` in the
-player bar, `#playerscopes` over the roll inside `#rollwrap` (the roll keeps its size and draws underneath).
+Plan and reviews: docs/plans/2026-12-21-retro-scope.md. Module `src/player/scopes.js` (layer 4); `#pviewscopes` in
+the line over the notes (to-do #3225; until then a button of the top bar), `#playerscopes` over the roll inside `#rollwrap` (the roll keeps its size and draws underneath).
+- **Rows**: one full-width row per voice on every device (to-do #3232; until then a grid of 1 to 4 columns). Voices, order, height
+  (`laneVoices`, `laneHeight`), CSS and scroll (`S.lanes.top`) are the lanes', and the hint goes through `lanesBar`, so a voice stays
+  exactly where it is between Lanes and Scopes (tests/e2e/scopes-cost.spec.mjs). A wave is at most 160 px tall, in the middle of its row.
+- **Time across**: `scopeSpan`: 0.08 ms a point everywhere, so a wide row shows more waves, not wider ones; the analyser reads
+  that window and 50 ms before it to trigger in (4096 samples on a phone, 8192 on an iPad).
 - **Samples**: per voice, `S.trackGains[ti]` → DelayNode (`outputLatencySec()`, the playhead's heard figure, so a
-  Bluetooth route shifts the waves as it shifts the playhead) → AnalyserNode (2048, no output). Every source of a voice
+  Bluetooth route shifts the waves as it shifts the playhead) → AnalyserNode (no output). Every source of a voice
   (console render, stream chunk, synth) meets at that fader, so built-in .mid songs, renders and streamed songs draw
   alike. The tap is after the fader: a muted voice draws flat. Taps follow `stop()`'s rebuilt gains each frame; every
   disconnect is in try/catch. Never on an OfflineAudioContext.
@@ -13709,10 +13715,10 @@ player bar, `#playerscopes` over the roll inside `#rollwrap` (the roll keeps its
 - **Runs only** while the view is Scopes, the page is visible, the song plays and the player sheet is closed
   (`scopesSync`, every 250 ms while the view is Scopes, and on visibilitychange/pagehide/pageshow). Not running = no rAF
   and no nodes on the graph; the last picture stays. 30 fps; one canvas; frame costs in `S.scope.cost` (last 600).
-- **One mix**: a song whose only sounding track is one recording (`kind: "audio"`) shows one cell, "Whole song", and
-  `SCOPE_MIX_REASON`. No web path keeps a console song as one mix today.
-- **Mute**: a cell is a button → `playerTrackMute(ti)`; the label adds "· muted"; a voice silenced by a solo is dimmed
-  without the word.
-- **Remembered**: localStorage `nr-player-view` (device pref, not iCloud). Help entry "scopes" with the `show_scopes` chip.
+  Only rows in sight are drawn; one of the others is read each frame, so a scroll finds a picture there, paused too.
+- **One mix**: a song whose only sounding track is one recording (`kind: "audio"`) shows one row of at most 220 px, "Whole song", and
+  `SCOPE_MIX_REASON` under it. No web path keeps a console song as one mix today.
+- **Mute**: a row is a button → `playerTrackMute(ti)` for its tracks; the label adds "· muted"; a voice silenced by a solo says "· silent (solo)".
+- **Remembered**: in the one choice of three, `nr-player-notes` (device pref, not iCloud; an old `nr-player-view` is read once and removed). Help entry "scopes" with the `show_scopes` chip.
 - **Ask**: not applicable — the Ask panel is not in the Retro Player; the Help chip is its AI hook.
-- **Tests**: tests/scopes.test.mjs. Device proof of no underruns on the oldest iPhone: open (open-items.md).
+- **Tests**: tests/scopes.test.mjs, tests/e2e/scopes-cost.spec.mjs. Device proof of no underruns on the oldest iPhone: open (open-items.md).

@@ -1,4 +1,4 @@
-// tests/retro-lanes.test.mjs — the Retro Player's note lanes for every song, the note grid behind one switch, the way back
+// tests/retro-lanes.test.mjs — the Retro Player's note lanes for every song, the one choice of lanes, note grid or Scopes, the way back
 // from a zoom, a muted voice, and taking a song with a heart off the list (retro-player#33 AC5, to-do #2829).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -80,10 +80,34 @@ test("retro lanes: Note grid is one remembered choice for every song, and the la
   assert.equal(app.el("playerlanes").hidden, true, "a Discover song follows it too");
   app.el("pviewlanes").click();
   assert.deepEqual(seen(), [false, true, "false", null]);
-  app.run('scopesSetView("scopes")');
-  assert.deepEqual([app.el("playerlanes").hidden, app.el("pviewbar").hidden], [true, true], "Scopes has the place");
-  app.run('scopesSetView("roll")');
-  assert.deepEqual([app.el("playerlanes").hidden, app.el("pviewbar").hidden], [false, false]);
+});
+
+test("retro lanes: Lanes, Note grid and Scopes are one choice of three with one memory; what was chosen before carries over", async () => {
+  const app = await page(), VIEWS = ["lanes", "grid", "scopes"];
+  const lit = a => VIEWS.filter(v => a.el("pview" + v).getAttribute("aria-pressed") === "true"), kept = a => [a.store.get("nr-player-notes") ?? null, a.store.get("nr-player-view") ?? null];
+  const shows = a => [a.el("playerlanes").hidden, a.el("playerscopes").hidden];
+  assert.match(app.el("planehint").textContent, /Play a song to see its voices/, "before a song the line says why there is nothing");
+  put(app, [{name: "pulse1", notes: N()}, {name: "pulse2", notes: N()}]);
+  for (const [v, store, seen] of [["scopes", "scopes", [true, false]], ["grid", "grid", [true, true]], ["scopes", "scopes", [true, false]], ["scopes", "scopes", [true, false]], ["lanes", null, [false, true]]]) {
+    app.el("pview" + v).click();
+    assert.deepEqual([lit(app), kept(app), shows(app)], [[v], [store, null], seen], v);
+  }
+  // zoomed lanes: nothing to reset in Scopes
+  app.run("S.lanes.sec = 3; lanesSync()"); assert.equal(app.el("pviewreset").hidden, false);
+  app.el("pviewscopes").click(); assert.equal(app.el("pviewreset").hidden, true);
+  // a song without voices: the lanes, and the line says why; the choice is back with the next song that has some
+  put(app, [{name: "text", notes: []}], "albums/nes/castle-quest/track-02.mid");
+  assert.deepEqual([lit(app), kept(app), shows(app)], [["lanes"], ["scopes", null], [false, true]]);
+  assert.equal(app.el("planehint").textContent, "This song has no voices to show.");
+  assert.equal(app.el("pviewscopes").getAttribute("aria-label"), "Scopes. This song has no voices to show.");
+  put(app, [{name: "pulse1", notes: N()}], "albums/nes/castle-quest/track-03.mid");
+  assert.deepEqual([lit(app), shows(app), app.el("planehint").textContent, app.el("pviewscopes").getAttribute("aria-label")], [["scopes"], [true, false], "Press Play to see the waves.", "Scopes"]);
+  // the two memories of before become the one: Scopes on wins (it lay over the others), off leaves the other
+  for (const [notes, view, want] of [["grid", "scopes", "scopes"], [null, "scopes", "scopes"], ["grid", "roll", "grid"], [null, "roll", "lanes"], [null, "weird", "lanes"], ["grid", null, "grid"]]) {
+    const storage = {"ff1roll-mode": "learning", ...(notes && {"nr-player-notes": notes}), ...(view && {"nr-player-view": view})};
+    const again = await createApp({edition: "player", storage});
+    assert.deepEqual([again.run("S.lanes.view"), lit(again), kept(again)], [want, [want], [want === "lanes" ? null : want, null]], [notes, view].join());
+  }
 });
 
 test("retro lanes: Reset zoom shows only while zoomed and brings the usual six seconds back", async () => {
@@ -110,7 +134,7 @@ test("retro lanes: a muted voice says so in words; one silenced by a solo is onl
   app.run("laneTap(0)");
   assert.equal(app.run(cell(0) + ".stateEl.textContent"), "Alone");
   assert.deepEqual(J(app, "S.lanes.cells.map(c => [c.muted, c.dim])"), [[false, false], [true, true], [false, true]]);
-  assert.match(app.el("planehint").textContent, /^Only Pulse 1\./);
+  assert.match(app.el("planehint").textContent, /^Tap it again to hear them all\./);
 });
 
 test("retro lanes: the roll is not drawn while the lanes cover it, nor in a box with no size, and is drawn again after", async () => {

@@ -22,7 +22,7 @@ test("ipad player: the editor's rows are gone at iPad size too, and the query is
 test("ipad player: the bar and the dock hold every control the story names, in reading order", async () => {
   const app = await createApp({edition: "player"});
   const order = j(app.run("PLAYER_BAR_ORDER"));
-  assert.deepEqual(order.tablet, ["playernowbtn", "playercredit", "playerfav", "playerview", "playertracks", "playerqueue", "playerlib", "playersettings", "playerstatus"]);
+  assert.deepEqual(order.tablet, ["playernowbtn", "playercredit", "playerfav", "playertracks", "playerqueue", "playerlib", "playersettings", "playerstatus"]);
   for (const id of [...order.tablet, ...order.strip, "playernowcover", "playermaker", "playerspeed", "playerspeedpop", "playerdockpos"]) assert.match(html, new RegExp('id="' + id + '"'), id);
   const ipad = block(TABLET), size = (id, prop) => +new RegExp(id + " \\{[^}]*[ ;{]" + prop + ": (\\d+)px").exec(ipad)[1];
   assert.ok(size("#playerprog", "height") >= 44, "a finger's height on the scrubber");
@@ -53,13 +53,6 @@ test("ipad player: Space plays, the arrows skip, the editor's keys do nothing, a
   assert.equal(key("ArrowRight", {}, {metaKey: true}), "");
   for (const k of ["k", "x", "q", "r", "c", "Enter"]) assert.equal(key(k), "eat", k);
   assert.equal(key("Enter", {tag: "BUTTON"}), "");
-});
-
-test("ipad player: four voices' scopes are two by two upright, and a phone's stay as they were", async () => {
-  const app = await createApp({edition: "player"}), cols = (n, w, h) => app.run("scopeGrid(" + [n, w, h].join() + ").cols");
-  assert.deepEqual([cols(4, 1000, 1150), cols(4, 796, 900), cols(4, 654, 850), cols(4, 483, 1100)], [2, 2, 2, 2]);
-  assert.equal(cols(4, 1342, 800), 4, "on its side");
-  assert.deepEqual([cols(4, 366, 600), cols(4, 820, 300), cols(4, 932, 350)], [2, 3, 4], "an iPhone, upright and on its side");
 });
 
 test("ipad player: the speed button starts at the song's own speed and offers it among its steps", async () => {

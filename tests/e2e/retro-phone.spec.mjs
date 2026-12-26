@@ -90,7 +90,7 @@ for (const [w, h, root] of [[390, 844, 16], [320, 568, 16], [390, 844, 24], [390
     return cut;
   })).toEqual([]);
   const names = () => page.evaluate(() => [...document.querySelectorAll("#playerbar .plbl, #playertrans .plbl")].filter(e => e.offsetWidth).map(e => e.textContent));
-  await expect.poll(names).toEqual(["Find", "Favorite", "Scopes", "Settings", "Shuffle off", "Repeat all"]);
+  await expect.poll(names).toEqual(["Find", "Favorite", "Settings", "Shuffle off", "Repeat all"]);
   await page.evaluate(() => playerSheetOpen("discover"));
   const strip = page.locator("#playerstripplay");
   await expect(strip).toHaveAttribute("aria-label", "Pause"); await strip.click(); await expect(strip).toHaveAttribute("aria-label", "Play");

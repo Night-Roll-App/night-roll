@@ -1,8 +1,8 @@
 // src/player/lanes.js (layer 4) — every voice of the open song on one screen (retro-player#28 AC6, #33 AC5): one lane per
 // voice, its notes moving left past a line where they sound; a tap on a lane plays that voice alone, a second tap brings
 // the others back. Every song shows them, from Discover or imported, whatever its console. The line over the notes
-// (#pviewbar) holds the switch to the note grid (the roll, with its bar ruler and note names), remembered on this device,
-// and Reset zoom while a pinch has left either one zoomed. Shown over the roll, as the Scopes view is (./scopes.js); the
+// (#pviewbar) holds the one choice of three, Lanes, Note grid (the roll, with its bar ruler and note names) or Scopes
+// (./scopes.js, which sets it), and Reset zoom while a pinch has left one zoomed. Shown over the roll, as Scopes is; the
 // roll is not drawn while they cover it. One canvas under one button per lane; it draws only while it shows, the song
 // plays, the page is visible and the sheet is closed.
 import { S } from "../state.js";
@@ -19,7 +19,7 @@ import { css, trackColor } from "../render/roll.js";
 export const LANES_SEC = 6;      // seconds of music across the lanes, unzoomed
 export const LANES_SEC_MIN = 1.5, LANES_SEC_MAX = 30;
 export const LANES_LINE = 0.25;  // the line's place, a part of the width
-export const NOTES_VIEW_KEY = "nr-player-notes"; // "grid" when he chose the note grid; nothing: the lanes
+export const NOTES_VIEW_KEY = "nr-player-notes"; // the choice of three: "grid" or "scopes"; nothing: the lanes
 const LABEL_H = 22, NOTE_MIN_H = 3, NOTE_MAX_H = 12;
 
 // ---- pure parts: tests/discover.test.mjs, tests/retro-lanes.test.mjs
@@ -100,11 +100,15 @@ export function lanesZoom(sec, by) { return Math.max(LANES_SEC_MIN, Math.min(LAN
 
 const laneEl = id => document.getElementById(id);
 function laneSize() { const g = laneEl("planegrid"), b = laneEl("playerlanes"); return g.clientWidth + "x" + g.clientHeight + "x" + b.clientHeight; }
-export function lanesWanted() { return PLAYER && !!S.song && S.scope.view !== "scopes" && S.lanes.view !== "grid"; }
-export function notesSetView(v) { // the switch: "lanes" or "grid", for every song, remembered
-  S.lanes.view = v === "grid" ? "grid" : "lanes";
-  try { if (v === "grid") localStorage.setItem(NOTES_VIEW_KEY, "grid"); else localStorage.removeItem(NOTES_VIEW_KEY); } catch (err) { /* private mode: this session only */ }
-  lanesSync();
+const songHasVoices = () => !!S.song && S.song.tracks.some(tr => tr && ((tr.notes && tr.notes.length) || tr.kind === "audio"));
+// what is on the screen: the choice (S.lanes.view), but the lanes where a song has nothing for Scopes to show; the choice
+// itself stays, so Scopes is back with the next song that has voices
+export function notesShown() { return S.lanes.view === "scopes" && !songHasVoices() ? "lanes" : S.lanes.view; }
+export function lanesWanted() { return PLAYER && !!S.song && notesShown() === "lanes"; }
+export function scopesPlace() { // Scopes over the notes, or not: S.scope.view is what shows, S.lanes.view what was chosen
+  const on = PLAYER && notesShown() === "scopes", box = laneEl("playerscopes");
+  S.scope.view = on ? "scopes" : "roll";
+  if (box) box.hidden = !on;
 }
 export function laneTap(ti) { // this voice alone; the one that is already alone: all of them again
   const cells = S.lanes.cells, alone = laneSolo() === ti;
@@ -120,29 +124,33 @@ export function rollZoomed() {
   return S.view.pxq > pxqFloor() * 1.02 || Math.abs(S.view.rowH - fit) > fit * 0.02;
 }
 export function notesZoomReset() {
-  if (S.lanes.view !== "grid") { S.lanes.sec = LANES_SEC; lanesDraw(); lanesBar(); return; }
+  if (notesShown() !== "grid") { S.lanes.sec = LANES_SEC; lanesDraw(); lanesBar(); return; }
   fitViewWhole();
   if (S.player.rollFit) Object.assign(S.player.rollFit, {full: -1, all: true}); // the column under the notes goes: fitted again, not back to the zoom he just left
   S.followFree = false;
   draw(); lanesBar();
 }
-function lanesBar() { // the line over the notes: what a tap does, Reset zoom, the switch
+export function lanesBar() { // the line over the notes: what a tap does or why Scopes is not there, Reset zoom, the choice of three
   const bar = laneEl("pviewbar"); if (!bar) return;
-  const grid = S.lanes.view === "grid", zoomed = grid ? rollZoomed() : S.lanes.sec !== LANES_SEC, scopes = S.scope.view === "scopes";
-  const solo = grid ? null : S.lanes.cells.find(c => c.ti === laneSolo()), n = S.lanes.cells.length;
-  const hint = grid || !S.song || !n ? "" : solo ? "Only " + solo.name + ". Tap again for the others." : n === 1 ? "This song has one voice." : "Tap a voice to hear it alone.";
-  const key = [grid, zoomed, scopes, !!S.song, hint].join("|");
+  const shown = notesShown(), lit = S.song ? shown : S.lanes.view; // before a song there is only the choice to light
+  const zoomed = !!S.song && (shown === "grid" ? rollZoomed() : shown === "lanes" && S.lanes.sec !== LANES_SEC);
+  const why = !S.song ? "Play a song to see its voices." : !songHasVoices() ? "This song has no voices to show." : "";
+  const solo = shown === "lanes" ? S.lanes.cells.find(c => c.ti === laneSolo()) : null, n = S.lanes.cells.length;
+  const hint = why ? why : shown === "scopes" ? S.scope.hint : shown !== "lanes" || !n ? "" : solo ? "Tap it again to hear them all." : n === 1 ? "This song has one voice." : "Tap a voice to hear it alone.";
+  const key = [lit, zoomed, hint].join("|");
   if (key === S.lanes.bar) return;
   S.lanes.bar = key;
-  bar.hidden = scopes; // Scopes has a line of its own
-  bar.classList.toggle("empty", !S.song); // keeps its height: the notes do not move when a song opens
   bar.classList.toggle("zoomed", zoomed);
+  bar.classList.toggle("why", !!why);
   laneEl("planehint").textContent = hint;
   laneEl("pviewreset").hidden = !zoomed;
-  for (const [id, on] of [["pviewlanes", !grid], ["pviewgrid", grid]]) { const b = laneEl(id); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+  for (const [id, v] of [["pviewlanes", "lanes"], ["pviewgrid", "grid"], ["pviewscopes", "scopes"]]) { const b = laneEl(id); b.classList.toggle("on", lit === v); b.setAttribute("aria-pressed", String(lit === v)); }
+  const sc = laneEl("pviewscopes"); // a tap still chooses it, for the next song that has voices
+  sc.classList.toggle("off", !!why); sc.setAttribute("aria-label", why ? "Scopes. " + why : "Scopes");
 }
 export function lanesSync() { // the one place that shows, hides, lays out and runs the lanes (discover.js calls it every 250 ms)
   const box = laneEl("playerlanes"); if (!box) return;
+  scopesPlace();
   const want = lanesWanted(), roll = laneEl("roll");
   box.hidden = !want;
   if (roll) roll.inert = want || S.scope.view === "scopes"; // the keyboard and VoiceOver do not land on notes nobody sees
@@ -159,10 +167,12 @@ export function lanesSync() { // the one place that shows, hides, lays out and r
 function lanesStop() { if (S.lanes.raf) cancelAnimationFrame(S.lanes.raf); S.lanes.raf = 0; }
 function lanesFrame() { S.lanes.raf = requestAnimationFrame(lanesFrame); if (S.playing) lanesDraw(); }
 const MUTE_ICON = '<svg class="pico planemute" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4zM16 9.5l5 5M21 9.5l-5 5"/></svg>';
+export function lanesSongTop() { if (S.lanes.song !== S.songKey) { S.lanes.song = S.songKey; S.lanes.sec = LANES_SEC; S.lanes.top = 0; } } // another song starts at the first voice, not zoomed
 function lanesRender(voices, key) {
   const grid = laneEl("planegrid"), canvas = laneEl("planecanvas"), box = laneEl("playerlanes");
   for (const e of [...grid.children]) if (e !== canvas) e.remove();
-  if (S.lanes.song !== S.songKey) { S.lanes.song = S.songKey; S.lanes.sec = LANES_SEC; box.scrollTop = S.lanes.top = 0; } // another song starts at the first voice, not zoomed
+  lanesSongTop();
+  const top = S.lanes.top;
   S.lanes.key = key;
   S.lanes.cells = voices.map(v => {
     const b = document.createElement("button"); b.type = "button"; b.className = "plane";
@@ -175,6 +185,8 @@ function lanesRender(voices, key) {
   });
   S.lanes.state = "";
   lanesLayout();
+  box.scrollTop = top; S.lanes.top = box.scrollTop; // where Scopes was scrolled to; new lanes start the box at its top
+  lanesDraw();
 }
 function lanesLayout() {
   const canvas = laneEl("planecanvas"), grid = laneEl("planegrid"), box = laneEl("playerlanes");
@@ -253,13 +265,9 @@ function initLanesPinch(box) { // two fingers (or a trackpad's pinch) show more 
 }
 export function initLanes1() {
   if (!PLAYER) return;
-  let v = null; try { v = localStorage.getItem(NOTES_VIEW_KEY); } catch (err) { v = null; }
-  S.lanes.view = v === "grid" ? "grid" : "lanes";
-  laneEl("pviewlanes").addEventListener("click", () => notesSetView("lanes"));
-  laneEl("pviewgrid").addEventListener("click", () => notesSetView("grid"));
   laneEl("pviewreset").addEventListener("click", () => notesZoomReset());
   const box = laneEl("playerlanes");
-  box.addEventListener("scroll", () => { S.lanes.top = box.scrollTop; if (!S.lanes.raf) lanesDraw(); }, {passive: true});
+  box.addEventListener("scroll", () => { if (box.hidden) return; S.lanes.top = box.scrollTop; if (!S.lanes.raf) lanesDraw(); }, {passive: true});
   window.addEventListener("resize", () => lanesSync()); // a turned window: laid out at once, not a quarter second later
   initLanesPinch(box);
   lanesSync();

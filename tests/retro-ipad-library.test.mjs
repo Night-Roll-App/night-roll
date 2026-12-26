@@ -72,11 +72,9 @@ test("ipad pages: a tablet opens the Library as a page and Up next as a column, 
   assert.deepEqual([app.run("S.player.sheetMode"), app.run("S.player.side")], ["", null], "the bar's button puts it away");
 });
 
-test("ipad library: letters do nothing on a page, scopes beside a column are two by two, and a roll knows when it shows every voice", async () => {
+test("ipad library: letters do nothing on a page, and a roll knows when it shows every voice", async () => {
   const app = await player(), key = (k, at) => app.run("playerKeyFor(" + JSON.stringify({key: k}) + ", " + JSON.stringify(at) + ")");
   for (const k of ["z", "q", "x", "m"]) { assert.equal(key(k, {sheet: true}), "eat", k); assert.equal(key(k, {tag: "INPUT", sheet: true}), "", "typing " + k); }
-  const cols = (n, w, h, pad) => app.run("scopeGrid(" + [n, w, h, 8, pad].join() + ").cols");
-  assert.deepEqual([cols(4, 810, 560, true), cols(4, 662, 330, true)], [2, 2]); assert.equal(cols(4, 820, 300, false), 3, "an iPhone on its side, as before");
   const all = (rowH, y, h) => app.run("playerRollAll(" + JSON.stringify({rowH, y}) + ", " + h + ", 34, 3, 30)");
   assert.equal(all(10, 0, 400), true); assert.equal(all(10, 0, 300), false, "turned: the lowest voice under the edge"); assert.equal(all(10, 60, 400), false, "scrolled past the highest");
 });

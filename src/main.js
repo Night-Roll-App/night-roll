@@ -144,11 +144,11 @@ initSaveAudit1(); // Settings → Other → Check saved copies (read-only, docs/
 initSheets9();
 initAudition1(); // the Drummer audition bar + its strip over the roll (ui/audition.js)
 initPlayer1(); // the Retro Player edition's bar, sheet and lock-screen handlers — a no-op in every other edition (src/player/player.js)
-initScopes1(); // the Retro Player's Scopes view: its button, the remembered view, the pause when hidden (src/player/scopes.js)
+initScopes1(); // the Retro Player's Scopes view: the choice of Lanes, Note grid or Scopes, remembered, and the pause when hidden (src/player/scopes.js)
 initFind1(); // the Retro Player's Find a game: what was typed, and the page left open for a trip to the browser (src/player/find.js)
 initDiscover1(); // the songs that come with the Retro Player: their catalogue and the credit strip (src/player/discover.js)
 initBlind1(); // the Retro Player's blind test: its keys (src/player/blind.js)
-initLanes1(); // the Retro Player's note lanes and the line over the notes: lanes or note grid, Reset zoom (src/player/lanes.js)
+initLanes1(); // the Retro Player's note lanes and the line over the notes: its words and Reset zoom (src/player/lanes.js)
 initSongstore1(); // the Player's song store: flush on hide, the two-tab channel — a no-op where the store is off (platform/songstore.js)
 boot();
 
