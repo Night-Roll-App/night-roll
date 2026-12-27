@@ -1,0 +1,6 @@
+{"name": "File, Publish opens the window with its Publish song button",
+ "song": "tune",
+ "steps": [
+   ["tap", "Header: File menu"],
+   ["tap", "File menu: Publish"],
+   ["shows", "Publish: this song, everything > this song"]]}
