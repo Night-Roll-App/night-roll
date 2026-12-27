@@ -716,9 +716,6 @@ Everything you can tell Ask, one row each — a phrase that works, then how to p
 **Ask: the action list, or one action's full text**
 **“What can you do?”** That lists them; "help with drummer" gives one action's details. (act: help name?)
 
-**Ask: switch a song between its 8-bit and 16-bit version**
-**“Play me the 8-bit version.”** Say 8-bit or 16-bit. (act: song_version version)
-
 **Ask: hide (or show) every drum track for this session**
 **“Hide the drum tracks.”** Say hide or show the drum tracks (or leave it and I flip it). (act: hide_drum_tracks on?)
 
@@ -793,6 +790,9 @@ Everything you can tell Ask, one row each — a phrase that works, then how to p
 
 **Ask: add|edit|delete a titled song note (general or open question)**
 **“Add a song note called Sway: long-short-long is the strongest, see bars 5 and 12.”** Say add, edit or delete, the note's title, and its words; "rename Sway to Lilt" changes the title; "as an open question" (or "mark Sway as an open question") makes it one. (act: song_note op title new_title? text? kind?)
+
+**Ask: switch a song between its 8-bit and 16-bit version**
+**“Play me the 8-bit version.”** Say 8-bit or 16-bit. (act: song_version version)
 
 **Ask: split the open song's recording into stems on the Mac and make a new song of their notes**
 **“Split this recording into stems and notes.”** Say it; add a model (htdemucs, htdemucs_6s, htdemucs_ft), a drum map (kit or frame), a preset (clean, default, detail) or the raw thresholds if you want them. (act: split_stems model? drums? preset? onset? frame? min_note_ms? mix? attach?)

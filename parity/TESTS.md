@@ -2,7 +2,7 @@
 
 Made by `node tools/shared-tests.mjs make` from the files in `parity/tests`. Do not edit this page.
 
-17 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
+19 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
 The web's are played without a browser, so its answers about what is on screen, hidden or written on a button come from the page's markup and the app's own changes to it, not from a drawn page.
 
 ## Download the song as a .mid with the same notes
@@ -214,6 +214,29 @@ Start from the song "tune".
 3. Tap  Transport: Back to start.
    - Then  position  is before  1.2.
    - Then  note list  is  what the song file says.
+
+## File, Publish opens the window with its Publish song button
+
+`publish-window`
+
+Start from the song "tune".
+
+1. Tap  Header: File menu.
+2. Tap  File menu: Publish.
+   - Then  Publish: this song, everything > this song  is on screen.
+
+## Settings, GitHub has the button that checks where songs go
+
+`settings-github`
+
+Start from the song "tune".
+
+1. Tap  Header: File menu.
+2. Tap  File menu: Settings.
+   - Then  panel  is  settings.
+3. Tap  Settings: tabs > github.
+   - Then  Settings: GitHub token and check > check  is on screen.
+   - Then  settingssheet: owner/repo — a GitHub repo of yours (cfgsongsrepo)  is on screen.
 
 ## Settings, Other has text size, keep pitch and the note tap switch
 

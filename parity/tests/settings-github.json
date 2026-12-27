@@ -1,0 +1,9 @@
+{"name": "Settings, GitHub has the button that checks where songs go",
+ "song": "tune",
+ "steps": [
+   ["tap", "Header: File menu"],
+   ["tap", "File menu: Settings"],
+   ["expect", "panel", "=", "settings"],
+   ["tap", "Settings: tabs > github"],
+   ["shows", "Settings: GitHub token and check > check"],
+   ["shows", "settingssheet: owner/repo — a GitHub repo of yours (cfgsongsrepo)"]]}
