@@ -189,15 +189,16 @@ test("suno helper restarted: a remix Suno is making is waited for; one stopped b
 // ---- the add-on: what the iPad app talks to (night-roll-ipad docs/plans/2026-12-28-suno-remix-ipad.md)
 const freePort = () => new Promise(r => { const s = http.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 async function mac(o = {}) { // a stand-in for the bridge: it mounts the add-on as bridge/addons.mjs does
-  const suno = await fakeSuno(o), dir = tmp(), port = await freePort(), opened = [], said = [];
+  const suno = await fakeSuno(o), dir = tmp(), port = await freePort(), opened = [], said = [], sends = [];
   let starts = 0, h = null;
-  const start = async () => { starts++; h = await startHelper({ port, dir, mcpUrl: suno.base + "/mcp", pollMs: 1, open: u => opened.push(u) }); };
+  const start = async () => { starts++; h = await startHelper({ port, dir, mcpUrl: suno.base + "/mcp", pollMs: 1, open: u => opened.push(u) });
+    h.server.on("request", q => { if (q.method === "POST" && q.url.startsWith("/v1/remixes?")) sends.push(q); }); };
   const addon = createAddon({ log: t => said.push(t) }, { port, start, local: req => req.headers["x-from-mac"] === "1" });
   ends.push(() => { if (h) h.close(); });
   const json = (res, s, b) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(b)); };
   const bridge = await listen(http.createServer((req, res) => addon.handle(req, res, new URL(req.url, "http://x"), { json })));
   const ask = (p, init = {}) => fetch(bridge + "/v1/suno" + p, { ...init, headers: { "x-nr-suno": "1", ...init.headers } });
-  return { suno, dir, port, opened, said, addon, bridge, ask, starts: () => starts, json: async (p, i) => (await ask(p, i)).json() };
+  return { suno, dir, port, opened, said, sends, addon, bridge, ask, starts: () => starts, json: async (p, i) => (await ask(p, i)).json() };
 }
 const ID2 = "00112233445566bb", SEND2 = "/remixes?id=" + ID2 + "&title=Ambush&style=metal&influence=0.6";
 const ID = "00112233445566aa", SEND = "/remixes?id=" + ID + "&title=Ambush&style=metal&influence=0.6";
@@ -235,11 +236,12 @@ test("suno add-on: a web page and a call without the header are refused before t
   await m.json("/connect?open=1", { method: "POST" });
   const q = m.suno.approve(m.opened[0]);
   await fetch(q.get("redirect_uri").replace("localhost", "127.0.0.1") + "?code=good&state=" + q.get("state"));
-  await new Promise(done => {
-    const r = http.request(m.bridge + "/v1/suno" + SEND, { method: "POST", headers: { "x-nr-suno": "1", "content-length": WAV.length } });
-    r.on("error", done); r.write(WAV.subarray(0, 2000)); setTimeout(() => r.destroy(new Error("cut")), 60);
-  });
-  await new Promise(r => setTimeout(r, 60));
+  const before = m.sends.length, r = http.request(m.bridge + "/v1/suno" + SEND, { method: "POST", headers: { "x-nr-suno": "1", "content-length": WAV.length } });
+  r.on("error", () => {}); r.write(WAV.subarray(0, 2000));
+  assert.ok(await until(() => m.sends.length > before), "the helper has the start of the song");
+  r.destroy(new Error("cut"));
+  assert.ok(await until(() => m.sends[before].destroyed), "the helper saw the cut");
+  assert.equal(m.sends[before].complete, false, "and never had the whole song");
   const lost = await m.ask("/remixes/" + ID);
   assert.deepEqual([lost.status, (await lost.json()).error.code], [404, "not_found"]);
   assert.equal((await m.ask(SEND, { method: "POST", body: WAV })).status, 409, "the app was told it isn't here, so it starts nothing when it comes late");
