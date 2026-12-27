@@ -412,7 +412,9 @@ test.describe("mixer effects: save, reload, Versions, publish", () => {
     expect(st.notes).toContain("rev=0.35");
     expect(st.notes).toContain("mix: revsize=2.4 limiter=1");
     for (const k of st.holders) expect(k === "ff1roll-notes-" + KEY || /undo/i.test(k)).toBe(true);
-    for (const k of st.changed) expect(k === "ff1roll-notes-" + KEY || /undo|usage|ts-|lastsong|recent|sync|draft|wm-open/i.test(k)).toBe(true);
+    // view-roll: this song's zoom and scroll on this device (viewPersistSoon, src/render/roll.js), written 400 ms after a
+    // redraw, so only a slow machine sees it here. It holds no effect value (the holders check above would catch one).
+    for (const k of st.changed) expect(k === "ff1roll-notes-" + KEY || k === "ff1roll-view-roll-" + KEY || /undo|usage|ts-|lastsong|recent|sync|draft|wm-open/i.test(k)).toBe(true);
     const B = [[20, 200], [500, 2000], [5000, 16000]];
     const bands = () => page.evaluate(async b => window.__m.bandsDb(await window.__render(), 0.2, b), B);
     const pre = await bands();
