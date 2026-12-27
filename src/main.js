@@ -41,6 +41,7 @@ import { initStems1 } from "./import/stems.js";
 import { initPartWriter1 } from "./ui/part-takes.js";
 import { initExport1 } from "./session/export-score.js";
 import { initExportAudio1 } from "./session/export-audio.js";
+import { initSuno1 } from "./session/suno.js";
 import { initPublish1, initPublish2, initPublish3 } from "./sync/publish.js";
 import { initBackend1 } from "./ask/backend.js";
 import { initSheet1, initSheet2, initSheet3 } from "./ask/sheet.js";
@@ -116,6 +117,7 @@ initStems1(); // Stems + notes from a recording: JOB_KINDS.stems, the hub row, #
 initPartWriter1(); // Write part: #partsheet, #pwstrip, the audition of takes from the Mac's writers (ui/part-takes.js)
 initExport1(); // Export score / tab: the File row, #exportsheet (session/export-score.js)
 initExportAudio1(); // Download audio…: the File row, #dlaudiosheet, the stems run (session/export-audio.js)
+initSuno1(); // Remix with Suno…: the File row and #sunosheet (session/suno.js)
 initChrome13();
 initNoteEditor5();
 initSheets5();

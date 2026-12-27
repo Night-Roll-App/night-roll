@@ -176,6 +176,7 @@ import * as platformExportCore from "./platform/export-core.js";
 import * as platformZipWrite from "./platform/zip-write.js";
 import * as audioStems from "./audio/stems.js";
 import * as sessionExportAudio from "./session/export-audio.js";
+import * as sessionSuno from "./session/suno.js";
 import * as uiPerf from "./ui/perf.js";
 import * as platformSw from "./platform/sw.js";
 import * as hooks from "./hooks.js";
@@ -201,7 +202,7 @@ export function exposeGlobals() {
                      inputGestures, inputRecord, inputMic, inputKeyboard,
                      askBackend, askRelay, askConnect, askConnectProviders, askTools, askActions, askContext, askBridge, askShots, askSheet, askClient, askHost, askAnnotate, askForward, askHistory, askPush, uiMacDictation,
                      uiChrome, uiTrackbar, uiMixer, uiVoiceMenu, uiNotes, uiMoreApps, playerOpenIn, uiNoteEditor, uiStudySheet, uiCoachSheet, modelCoachComments, uiSheets, uiWm, uiVellane,
-                     sessionSong, sessionAlbum, sessionFiles, sessionBoot, sessionExportAll, sessionSaveAudit, sessionExportScore, exportMusicxml, exportTab, platformExportCore, platformZipWrite, audioStems, sessionExportAudio, uiPerf, platformSw,
+                     sessionSong, sessionAlbum, sessionFiles, sessionBoot, sessionExportAll, sessionSaveAudit, sessionExportScore, exportMusicxml, exportTab, platformExportCore, platformZipWrite, audioStems, sessionExportAudio, sessionSuno, uiPerf, platformSw,
                      hooks, wire };
   for (const ns of Object.values(MODULES)) {
     for (const name of Object.keys(ns)) {

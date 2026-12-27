@@ -14,6 +14,8 @@ S.RULER_H = S.STRIP_Y + STRIP_H;
 document.getElementById("lcdtemposeg").addEventListener("click", () => {
 document.getElementById("lcdmeter").addEventListener("click", e => {
 document.getElementById("lcdkey").addEventListener("click", e => {
+document.getElementById("era8").addEventListener("click", () => setSongEra("8-bit"));
+document.getElementById("era16").addEventListener("click", () => setSongEra("16-bit"));
 document.getElementById("trackmore").addEventListener("click", () => {
 if (typeof document !== "undefined" && document.body && typeof ResizeObserver === "function") {
 {
@@ -302,6 +304,22 @@ for (const [id, kind] of [["daMix", "mix"], ["daStems", "stems"]]) daEl(id).addE
 daEl("daAll").addEventListener("change", () => { if (!S.audioSheet) return; S.audioSheet.all = daEl("daAll").checked; S.audioSheet.end = ""; audioSheetRender(); });
 daEl("daGo").addEventListener("click", async () => {
 daEl("daCancel").addEventListener("click", audioStemsCancel);
+if (SIMPLE_AI || PLAYER) { sunoEl("filesuno").style.display = "none"; return; }
+sunoEl("filesuno").addEventListener("click", () => { if (!S.song) return; closeFileMenus(); sunoOpen(); });
+const seg = sunoEl("suStyles");
+const pick = i => () => { S.suno.pick = i; S.suno.say = ""; sunoRender(); if (i === null) softFocus(sunoEl("suOwn")); };
+SUNO_STYLES.forEach(([name], i) => { const b = sunoButton(name, pick(i)); b.id = "suStyle" + i; b.setAttribute("role", "radio"); seg.appendChild(b); });
+const own = sunoButton("My own…", pick(null));
+own.id = "suStyleOwn";
+own.setAttribute("role", "radio");
+seg.appendChild(own);
+sunoEl("suOwn").addEventListener("input", () => { S.suno.own = sunoEl("suOwn").value; sunoRender(); });
+for (const k of Object.keys(SUNO_CLOSE)) sunoEl("suClose-" + k).addEventListener("click", () => { S.suno.close = k; sunoRender(); });
+sunoEl("suGo").addEventListener("click", sunoSend);
+sunoEl("suConnect").addEventListener("click", sunoConnect);
+sunoEl("suRetry").addEventListener("click", () => {
+for (const e of ["play", "pause", "ended"]) sunoEl("suAudio").addEventListener(e, sunoRender);
+sunoEl("suAudio").addEventListener("timeupdate", () => { if (!sunoShown()) sunoEl("suAudio").pause(); });
 document.getElementById("filesave").addEventListener("click", () => {
 {
 document.getElementById("copybtn").addEventListener("click", () => {
@@ -453,6 +471,7 @@ if (typeof document.querySelectorAll === "function") {
 document.getElementById("sharelink").addEventListener("click", async () => {
 document.getElementById("fileshare").addEventListener("click", () => { closeFileMenus(); openShareSheet(); });
 document.getElementById("shClose").addEventListener("click", () => document.getElementById("sharesheet").classList.remove("on"));
+for (const [id, e] of SHARE_VERSIONS) document.getElementById(id).addEventListener("click", () => shareVersion(e));
 document.getElementById("shUrl").addEventListener("focus", e => e.target.select());
 document.getElementById("shCopy").addEventListener("click", async e => {
 document.getElementById("shSend").addEventListener("click", async () => {

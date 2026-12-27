@@ -12,7 +12,7 @@ import { jumpToTick } from "../input/gestures.js";
 import { jumpBarCap } from "../input/gestures.js";
 import { playerSeek, playerSongLen, fmtClock, playerFavSet, playerListAdd, playerPlayList, playerPlaylistsOpen, playerBar, playerListCount } from "../player/player.js";
 import { listsLoaded, listsSorted, listById, listNameCheck, listCreate } from "../player/lists.js";
-import { PLAYER } from "../edition.js";
+import { PLAYER, SIMPLE_AI } from "../edition.js";
 import { editUndoPop } from "../ui/note-editor.js";
 import { editRedoPop } from "../ui/note-editor.js";
 import { editorFollowSelection } from "../ui/note-editor.js";
@@ -36,6 +36,7 @@ import { askCopyBars } from "./tools.js";
 import { stemsSplitOpenSong, STEMS_MODELS, STEMS_DRUMS, STEMS_PRESETS } from "../import/stems.js";
 import { exportReqFromWords, runExportRequest } from "../session/export-score.js";
 import { audioStemsStart } from "../session/export-audio.js";
+import { sunoOpen, sunoRefusal } from "../session/suno.js";
 import { askFindTrackIndex } from "./tools.js";
 import { askInsertBars } from "./tools.js";
 import { askDeleteBars } from "./tools.js";
@@ -501,6 +502,11 @@ export const ASK_ACTIONS = [
    example: "Export the stems of this song.", say: "Say it; add \"all tracks\" to include the muted and hidden ones.",
    spec: "export_stems {all?}: exports the open song the way File → Download audio… → Stems does: one WAV per track, or per console voice on a game recording, all as long as the full mix and starting with it, named with the track's number and name, in ONE zip (\"<song> stems.zip\"). The tracks heard now go in: muted, not-soloed and hidden ones are left out unless all is true. Each stem carries its fader, pan, EQ and reverb; together they add up to the full mix. Answers at once: the Download audio window opens with the progress and Cancel, and the zip goes to the share sheet (iPad) or downloads (browser) when it is done; a long song takes a while, and play waits until then. The song is not changed. Not split_stems, which takes a RECORDING apart into notes on the Mac.",
    run(a) { return audioStemsStart(askActGiven(a.all) && askActTruthy(a.all)); }},
+  // ---- Remix with Suno (docs/plans/2026-12-27-suno-remix.md): opens the window, never sends: a send spends the person's Suno credits
+  {name: "remix", args: "style?", gloss: "open Remix with Suno for this song",
+   example: "Remix this with Suno as a metal band.", say: "Say it, with the style you want; you tap Send to Suno yourself.",
+   spec: "remix {style?}: opens File → Remix with Suno… for the open song with the style filled in (a few words: genre, instruments, mood). It sends NOTHING: a remix uses the user's own Suno credits, so only the user's tap on Send to Suno starts one. Say that the window is open and that the tap is theirs. Only the user's own songs can go. Needs the Suno helper running on their computer; the window says how. Only when the user asks for a remix or names Suno.",
+   run(a) { if (SIMPLE_AI || PLAYER) throw new Error("this version has no Suno remix"); const no = sunoRefusal(); if (no) throw new Error(no); sunoOpen(askActGiven(a.style) ? String(a.style).slice(0, 1000) : ""); return "Remix with Suno is open — nothing is sent until the user taps Send to Suno"; }},
   // ---- import a folder (nr plans/2026-12-04-import-folder.md 4.3): the iPad app's Import › Choose a folder… — the system's
   // folder picker needs his tap, so this only opens it. The web has no folder import in the editor yet: it opens Import….
   {name: "import_folder", args: "", gloss: "open Import a folder… — the user picks the folder", song: false,

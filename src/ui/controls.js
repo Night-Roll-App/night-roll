@@ -97,6 +97,7 @@ export const CONTROLS = {
   recbtn: {aria: "Record onto the selected track"}, // an audio track selected: "Record the microphone…" (input/mic.js micRecLabel)
   // Export score / tab's sheet (session/export-score.js): the What row names the album/folder and its count; the button counts songs
   daGo: {label: "Download full mix", aria: null}, // Download audio's sheet (session/export-audio.js): the button says what and how many
+  suGo: {label: "Send to Suno", aria: null}, // Remix with Suno (session/suno.js): what is under way while it sends
   exGo: {label: "Export", aria: null},
   exWhatAlbum: {label: "This album", aria: null},
   exWhatFolder: {label: "This folder", aria: null},
