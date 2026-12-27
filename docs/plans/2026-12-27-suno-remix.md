@@ -36,6 +36,8 @@ apart from the file it keeps and node:crypto.
 ## Defaults picked
 
 - **What is sent**: the full mix as heard now, 16-bit WAV, the whole song.
+- **The yes**: every remix asks ("Use Suno credits?"), with the credits left. Suno sets the price, so it is not named.
+- **The iPad app** goes through the bridge: night-roll-ipad docs/plans/2026-12-28-suno-remix-ipad.md.
 - **Closeness**: In between (0.6). If the plan refuses the setting, the same remix is asked for without it, and it says so.
 - **Instrumental**: no lyrics are sent.
 - **Files come only when asked for**, as MP3: Suno counts downloads.

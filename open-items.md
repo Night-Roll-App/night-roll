@@ -12,7 +12,8 @@ Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Op
 - Owed: the first run against the real Suno (`npm run suno -- --check` spends nothing, then one song). What Suno ANSWERS is
   read by field names other people's code uses; the first run shows which hold. Then make tests/helpers/fake-suno.mjs answer the same.
 - Shipping it in an app: Suno's terms say nothing about apps built on its MCP server. Ask Suno before any store build.
-- The iPad app (night-roll-ipad) has nothing: it could sign in without a helper. After the web one is proved and Suno has answered.
+- The iPad app has it too (through the bridge's add-on), tested only against a made-up Suno. The first real remix from the iPad is owed as well.
+- When the plan refuses the closeness setting, the helper asks a second time without it. That rests on a refusal costing nothing: check the credits on the first run.
 - A real mix of separate tracks (not a re-performance) is another service: RoEx's Tonn API takes stems, and Stems export already makes them.
 
 ## Retro Scopes view (retro-player#16, 2026-12-21; branch retro-scope, plan docs/plans/2026-12-21-retro-scope.md) — web built, device proof open

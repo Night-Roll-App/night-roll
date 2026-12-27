@@ -11,10 +11,14 @@ import { createApp } from "./harness.mjs";
 import { SunoClient, toolPayload, rpcAnswer } from "../tools/suno/client.mjs";
 import { Remixes, creditsLeft, songUrl } from "../tools/suno/remix.mjs";
 import { fakeSuno, listen, ends, MP3 } from "./helpers/fake-suno.mjs";
-import { createHelper, originAllowed } from "../tools/suno-helper.mjs";
+import { createHelper, originAllowed, startHelper } from "../tools/suno/helper.mjs";
+import createAddon, { isLocal } from "../tools/suno/addon.mjs";
+import { installAddon, ADDON_FILES } from "../tools/suno-helper.mjs";
+import http from "node:http";
 
 const PAGE = "https://night-roll-app.github.io";
 const WAV = Buffer.concat([Buffer.from("RIFF\0\0\0\0WAVEfmt "), Buffer.alloc(4000, 1)]);
+WAV.writeUInt32LE(WAV.length - 8, 4);
 after(() => { for (const f of ends) f(); });
 const tmp = () => { const d = mkdtempSync(path.join(tmpdir(), "nr-suno-")); ends.push(() => rmSync(d, { recursive: true, force: true })); return d; };
 const until = async (ok, ms = 4000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await ok()) return true; await new Promise(r => setTimeout(r, 5)); } return false; };
@@ -182,6 +186,94 @@ test("suno helper restarted: a remix Suno is making is waited for; one stopped b
   assert.ok(x.remove("b".repeat(16)) && !existsSync(path.join(dir, "jobs", "b".repeat(16) + ".json")));
 });
 
+// ---- the add-on: what the iPad app talks to (night-roll-ipad docs/plans/2026-12-28-suno-remix-ipad.md)
+const freePort = () => new Promise(r => { const s = http.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
+async function mac(o = {}) { // a stand-in for the bridge: it mounts the add-on as bridge/addons.mjs does
+  const suno = await fakeSuno(o), dir = tmp(), port = await freePort(), opened = [], said = [];
+  let starts = 0, h = null;
+  const start = async () => { starts++; h = await startHelper({ port, dir, mcpUrl: suno.base + "/mcp", pollMs: 1, open: u => opened.push(u) }); };
+  const addon = createAddon({ log: t => said.push(t) }, { port, start, local: req => req.headers["x-from-mac"] === "1" });
+  ends.push(() => { if (h) h.close(); });
+  const json = (res, s, b) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(b)); };
+  const bridge = await listen(http.createServer((req, res) => addon.handle(req, res, new URL(req.url, "http://x"), { json })));
+  const ask = (p, init = {}) => fetch(bridge + "/v1/suno" + p, { ...init, headers: { "x-nr-suno": "1", ...init.headers } });
+  return { suno, dir, port, opened, said, addon, bridge, ask, starts: () => starts, json: async (p, i) => (await ask(p, i)).json() };
+}
+const ID2 = "00112233445566bb", SEND2 = "/remixes?id=" + ID2 + "&title=Ambush&style=metal&influence=0.6";
+const ID = "00112233445566aa", SEND = "/remixes?id=" + ID + "&title=Ambush&style=metal&influence=0.6";
+
+test("suno add-on: starts the helper on the first call, opens the sign-in on the Mac, makes one remix for one id however often it is sent, and hands the file back", async () => {
+  const m = await mac();
+  const [a, b] = await Promise.all([m.json("/status"), m.json("/status")]);
+  assert.deepEqual([a, b, m.starts()], [{ connected: false }, { connected: false }, 1]);
+  assert.deepEqual(await m.json("/connect", { method: "POST" }), { opened: true }, "the address stays on the Mac");
+  assert.equal(m.opened.length, 1);
+  const q = m.suno.approve(m.opened[0]);
+  assert.equal(q.get("redirect_uri"), "http://localhost:" + m.port + "/oauth/callback");
+  assert.equal((await fetch(q.get("redirect_uri").replace("localhost", "127.0.0.1") + "?code=good&state=" + q.get("state"))).status, 200);
+  const twice = await Promise.all([1, 2].map(() => m.json(SEND, { method: "POST", body: WAV, headers: { "content-type": "audio/wav" } })));
+  assert.deepEqual(twice.map(j => j.id), [ID, ID]);
+  assert.ok(await until(async () => (await m.json("/remixes/" + ID)).state === "done"));
+  assert.equal((await m.json(SEND, { method: "POST", body: WAV })).state, "done", "sent again later: the remix it made");
+  assert.equal(m.suno.log.calls.filter(c => c[0] === "audio-covers-create").length, 1);
+  assert.ok(m.suno.log.put.equals(WAV));
+  const f = await m.ask("/remixes/" + ID + "/versions/clip-a/audio", { method: "POST" });
+  assert.deepEqual([f.headers.get("content-type"), Buffer.from(await f.arrayBuffer()).equals(MP3)], ["audio/mpeg", true]);
+  assert.ok(!/at-|rt-|SECRET|authorize/.test(m.said.join()));
+  await m.ask("/remixes/" + ID, { method: "DELETE" });
+  assert.equal((await m.ask(SEND, { method: "POST", body: WAV })).status, 409, "a removed remix's id starts no other");
+  assert.equal(m.suno.log.calls.filter(c => c[0] === "audio-covers-create").length, 1);
+});
+
+test("suno add-on: a web page and a call without the header are refused before the helper starts; a song cut off on the way starts nothing; errors come in the bridge's shape", async () => {
+  const m = await mac({ credit: true });
+  assert.equal((await m.ask("/status", { headers: { origin: "https://night-roll-app.github.io" } })).status, 403);
+  assert.equal((await fetch(m.bridge + "/v1/suno/status")).status, 403);
+  assert.equal(m.starts(), 0);
+  const no = await m.ask(SEND, { method: "POST", body: WAV });
+  assert.deepEqual([no.status, (await no.json()).error.code], [401, "signed_out"]);
+  await m.json("/connect?open=1", { method: "POST" });
+  const q = m.suno.approve(m.opened[0]);
+  await fetch(q.get("redirect_uri").replace("localhost", "127.0.0.1") + "?code=good&state=" + q.get("state"));
+  await new Promise(done => {
+    const r = http.request(m.bridge + "/v1/suno" + SEND, { method: "POST", headers: { "x-nr-suno": "1", "content-length": WAV.length } });
+    r.on("error", done); r.write(WAV.subarray(0, 2000)); setTimeout(() => r.destroy(new Error("cut")), 60);
+  });
+  await new Promise(r => setTimeout(r, 60));
+  const lost = await m.ask("/remixes/" + ID);
+  assert.deepEqual([lost.status, (await lost.json()).error.code], [404, "not_found"]);
+  assert.equal((await m.ask(SEND, { method: "POST", body: WAV })).status, 409, "the app was told it isn't here, so it starts nothing when it comes late");
+  assert.equal((await m.ask(SEND2, { method: "POST", body: WAV.subarray(0, 3000) })).status, 400, "half a file starts nothing");
+  assert.equal((await m.ask(SEND2, { method: "POST", body: WAV, headers: { "x-from-mac": "1" } })).status, 403, "a program on the Mac can't spend");
+  assert.equal(m.suno.log.calls.filter(c => c[0] !== "account-usage").length, 0);
+  assert.equal((await m.ask("/remixes?id=nope&style=x", { method: "POST", body: WAV })).status, 400);
+  await m.ask(SEND2, { method: "POST", body: WAV });
+  assert.ok(await until(async () => (await m.json("/remixes/" + ID2)).state === "done"));
+  const file = "/remixes/" + ID2 + "/versions/clip-a/audio", pay = await m.ask(file, { method: "POST" });
+  assert.deepEqual([pay.status, (await pay.json()).error.code], [402, "needs_credit"]);
+  assert.equal((await m.ask(file + "?confirm=1", { method: "POST", headers: { "x-from-mac": "1" } })).status, 403);
+  const both = await Promise.all([1, 2].map(() => m.ask(file + "?confirm=1", { method: "POST" })));
+  assert.deepEqual(both.map(r => r.status), [200, 200]);
+  assert.equal(m.suno.log.calls.filter(c => c[0] === "audio-download" && c[1].confirm).length, 1, "tapped twice, paid once");
+});
+
+test("suno add-on: a helper that already runs on the port is used, not a second one; the installed copy is whole and private", async () => {
+  const m = await mac();
+  const first = await startHelper({ port: m.port, dir: m.dir, mcpUrl: m.suno.base + "/mcp" });
+  ends.push(first.close);
+  assert.deepEqual(await m.json("/status"), { connected: false });
+  assert.equal(m.starts(), 0);
+  const state = tmp(), to = installAddon(state);
+  assert.equal(to, path.join(state, "local-addons", "suno-remix"));
+  for (const f of ADDON_FILES) assert.ok(existsSync(path.join(to, f)), f);
+  assert.equal(statSync(to).mode & 0o022, 0);
+  assert.equal(typeof (await import(path.join(to, "addon.mjs"))).default, "function", "it loads from there with nothing else beside it");
+  assert.throws(() => installAddon(path.join(state, "nowhere")), /full path/);
+  assert.ok(isLocal({ socket: { remoteAddress: "::ffff:127.0.0.1" } }) && isLocal({ socket: {} }) && !isLocal({ socket: { remoteAddress: "::ffff:192.168.1.9" } }));
+  const idle = await startHelper({ port: await freePort(), dir: tmp(), mcpUrl: m.suno.base + "/mcp", idleMs: 20 });
+  assert.ok(await until(() => !idle.server.listening), "one the bridge started ends itself when nobody asks");
+});
+
 test("suno answers: structured, wrapped and advice-beside-JSON shapes read the same; an unreadable one names no values", async () => {
   assert.deepEqual(toolPayload({ structuredContent: { data: { id: "x" } } }), { id: "x" });
   assert.deepEqual(toolPayload({ content: [{ type: "text", text: "hello" }, { type: "text", text: '{"id":"x"}' }] }), { id: "x" });
@@ -203,7 +295,7 @@ function song(extra = "") {
     song = {ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "lead", notes: [{t: 0, d: 480, p: 60, v: 80}]}]};
     trackState = [{muted: false, solo: false}]; rollnotes = []; keyRegions = []; declaredTs = null; previewSf = null; editUndo = []; editRedo = []; playCursor = 0; playRate = 1;
     finalizeNotes(); computeSongEnd(); suno = null; clearTimeout(sunoTimer); localStorage.removeItem("nr-suno-url");
-    ensureAudio = () => {}; resumeAudio = async () => {}; stop = () => {};
+    ensureAudio = () => {}; resumeAudio = async () => {}; stop = () => {}; globalThis.__yes = true; globalThis.__said = []; appConfirmImpl = async (...a) => { __said.push(a.slice(0, 3).join(" | ")); return __yes; };
     renderSongOffline = async () => ({ok: true, buffer: {numberOfChannels: 1, sampleRate: 44100, getChannelData: () => new Float32Array(2000)}}); ${extra}`);
 }
 const JOB = { id: "0123456789abcdef", at: 1, title: "Suno Test", song: KEY, style: "metal", state: "done", step: "ready", note: "", error: "", versions: [{ id: "clip-a", status: "complete", url: "https://suno.com/song/clip-a" }, { id: "clip-b", status: "complete", url: "" }] };
@@ -247,7 +339,13 @@ test("suno window: Send hands over the mix once with the style, the closeness an
   const log = helper();
   await run(`sunoOpen("dub reggae, spring reverb")`);
   assert.equal(val(`suno.pick`), null);
+  run(`__yes = false`);
+  assert.equal(await run(`sunoSend()`), false);
+  assert.ok(log.every(c => c.at.startsWith("GET")), "no yes: nothing leaves");
+  assert.match(val(`__said`)[0], /uses credits.*2,480/s);
+  run(`__yes = true`);
   await run(`sunoSend()`);
+  assert.equal(val(`__said`).length, 2, "asked again: a yes is for one remix");
   assert.equal(val(`suno.say`), "");
   const sent = log.filter(c => c.at.startsWith("POST"));
   assert.equal(sent.length, 1);

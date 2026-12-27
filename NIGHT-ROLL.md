@@ -11239,18 +11239,21 @@ and a seek, at 50 / 75 / 125 %.
 File → Remix with Suno… sends the open song's full mix (`renderSongOffline`, 16-bit WAV) to the user's own Suno account
 and brings covers of it back. Plan, sources and what is unproved: docs/plans/2026-12-27-suno-remix.md.
 
-- **Two halves.** `src/session/suno.js` is the window. `tools/suno-helper.mjs` (`npm run suno`, 127.0.0.1:8791) is the
+- **Two halves.** `src/session/suno.js` is the window. `tools/suno/helper.mjs` (`npm run suno`, 127.0.0.1:8791) is the
   half that talks to Suno: `tools/suno/client.mjs` (OAuth 2.1 + PKCE with a client registered on the spot, MCP over
   streamable HTTP, no package) and `tools/suno/remix.mjs` (one remix as a job: upload → complete → wait → cover → wait).
 - **State**: `~/.night-roll-suno` (`NR_SUNO_DIR`), user-only: `auth.json`, `jobs/<id>.json`, `audio/`. The page keeps the
   helper's address (`nr-suno-url`) and nothing else. No token reaches the page, the repo or a log.
-- **Money**: only the user's tap on Send starts a remix (Ask's `remix` opens the window). `audio-covers-create` is sent
+- **Money**: only the user's yes ("Use Suno credits?", every time) starts a remix; Ask's `remix` opens the window. `audio-covers-create` is sent
   once, never again after a timeout or a cut connection. `audio-download` goes without `confirm`; when Suno answers
   `requires_credit` the page asks first.
 - **Who may call the helper**: every request needs an allowed `Origin` (the site, `capacitor://localhost`, localhost;
   `--origin` adds one) and the `x-nr-suno` header, so another page in the browser can't spend his credits.
-- **From the iPad**: a page on https can't call http, so put the helper behind Tailscale
-  (`tailscale serve --bg --set-path /suno http://127.0.0.1:8791`) and type `https://<mac>.ts.net/suno` in the window.
+- **From the iPad**: the iPad app (night-roll-ipad, `Sources/SunoRemix.swift`) goes through the bridge on the Mac. An
+  add-on (`tools/suno/addon.mjs`, `npm run suno -- --install <bridge state folder>`, then restart the bridge) answers
+  `/v1/suno/*`: it passes each call to the helper and starts it when it isn't there. It takes no call with an `Origin`,
+  and no spending call from the Mac itself or the relay. The app names each remix (`id`), so a lost answer is looked up,
+  never sent again; the helper refuses an id it was asked about before the song came, and one that was removed.
   Sign in on the Mac: Suno's page returns to that computer only.
 - **Chrome asks once** whether the site may reach apps on this computer: that is the helper; allow it.
 - **Store builds and the Retro Player** hide it (`SIMPLE_AI || PLAYER`) until Suno says a shipped app may do this.

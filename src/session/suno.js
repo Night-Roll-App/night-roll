@@ -111,11 +111,17 @@ export async function sunoConnect() {
   sunoRefresh();
 }
 
+// the yes: every remix asks, and says that it spends credits
+export function sunoYes(title) {
+  const left = S.suno.credits;
+  return appConfirm("Use Suno credits?", "This sends " + title + " to your Suno account for one remix. It uses credits from your Suno plan" + (left === null ? "." : ": you have " + left.toLocaleString("en-US") + ".") + " Once Suno starts, it can't be taken back.", "Send, use credits", "Cancel", {cancelFirst: true, plain: true});
+}
 export async function sunoSend() {
   const sh = S.suno, no = sunoRefusal(), style = sh && sunoStyleText();
   if (!sh || sh.sending || sh.state !== "ready" || sh.remixes.some(r => r.state === "running")) return false;
   if (no || !style) { sh.say = no || "Say the style first."; sunoRender(); return false; }
   const key = S.songKey, title = key ? songTitleOf(key) : "Untitled";
+  if (!await sunoYes(title) || S.suno !== sh || S.songKey !== key || sh.sending) return false; // his yes is for this song, this once
   albumClear();
   S.exporting = true;
   sh.say = ""; sh.sending = "Making the full mix";
@@ -218,7 +224,7 @@ function sunoRow(r) {
   box.className = "suremix"; head.className = "suname";
   head.textContent = r.title + " · " + ((SUNO_STYLES.find(([, s]) => s === r.style) || [r.style])[0]);
   box.appendChild(head);
-  const line = text => { const d = document.createElement("div"); d.className = "status"; d.textContent = text; box.appendChild(d); };
+  const line = (text, bad) => { const d = document.createElement("div"); d.className = "status" + (bad ? " sufail" : ""); d.textContent = text; box.appendChild(d); };
   if (r.state === "running") {
     const [frac, words] = SUNO_STEPS[r.step] || [0, "Working"], bar = document.createElement("div"), row = document.createElement("div");
     bar.className = "jobbar"; jobBarSet(bar, frac); box.appendChild(bar);
@@ -226,7 +232,7 @@ function sunoRow(r) {
     if (r.step === "upload" || r.step === "listening") { row.className = "row"; row.appendChild(sunoButton("Stop", () => sunoStop(r.id))); box.appendChild(row); }
     return box;
   }
-  if (r.state !== "done") line(r.state === "cancelled" ? "Stopped before Suno made anything." : r.error || "It didn't work.");
+  if (r.state !== "done") line(r.state === "cancelled" ? "Stopped before Suno made anything." : r.error || "It didn't work.", r.state === "failed");
   if (r.note) line(r.note);
   const ready = r.versions.filter(v => v.status === "complete");
   for (const v of ready) {

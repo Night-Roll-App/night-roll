@@ -9,7 +9,7 @@ import path from "node:path";
 import { fakeSuno, listen, ends } from "../helpers/fake-suno.mjs";
 import { SunoClient } from "../../tools/suno/client.mjs";
 import { Remixes } from "../../tools/suno/remix.mjs";
-import { createHelper } from "../../tools/suno-helper.mjs";
+import { createHelper } from "../../tools/suno/helper.mjs";
 
 test.skip(({ browserName }) => browserName !== "chromium", "the helper is for a desktop browser");
 test.afterAll(() => { for (const f of ends) f(); });
@@ -47,12 +47,15 @@ test("Remix with Suno: connect, send, two versions back, one played, added as a 
   await page.getByRole("radio", { name: "Metal" }).click();
   expect(suno.log.calls.every(c => c[0] === "account-usage")).toBe(true);
   await page.locator("#suGo").click();
+  await expect(page.locator("#cfOk")).toHaveText("Send, use credits");
+  expect(suno.log.put).toBe(null); // nothing before the yes
+  await page.locator("#cfOk").click();
   await expect(page.getByText("Version 2")).toBeVisible({ timeout: 20000 });
   const wav = suno.log.put, data = wav.indexOf("data", 12, "latin1") + 8;
   let peak = 0; for (let i = data; i + 1 < wav.length; i += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(i)));
   console.log("SUNO: sent " + wav.length + " bytes, peak " + (peak / 32768).toFixed(3) + ", " + ((wav.length - data) / 4 / wav.readUInt32LE(24)).toFixed(2) + " s");
   expect(peak).toBeGreaterThan(1000);
-  await page.getByRole("button", { name: "Play", exact: true }).first().click(); // Suno wants a download credit for it: asked first
+  await page.locator("#suList").getByRole("button", { name: "Play", exact: true }).first().click(); // Suno wants a download credit for it: asked first
   await page.locator("#cfOk").click();
   await expect.poll(() => page.evaluate(() => { const a = document.getElementById("suAudio"); return a.duration > 1.9 && !!a.src; })).toBe(true);
   const tracks = await page.evaluate(() => song.tracks.length);

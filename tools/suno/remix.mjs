@@ -29,6 +29,7 @@ export class Remixes {
   constructor({ client, dir, fetch: f = globalThis.fetch, pollMs = 3000, uploadMs = 45 * 60000, coverMs = 20 * 60000 }) {
     Object.assign(this, { client, dir, fetch: f, pollMs, uploadMs, coverMs });
     this.jobs = new Map();
+    this.fetching = new Map(); // "<clip>.<format>" → the download under way: a second tap joins it instead of paying again
     mkdirSync(this.path("jobs"), { recursive: true, mode: 0o700 });
     mkdirSync(this.path("audio"), { recursive: true, mode: 0o700 });
     for (const name of readdirSync(this.path("jobs"))) {
@@ -40,6 +41,7 @@ export class Remixes {
   save(job, patch) { Object.assign(job, patch); writePrivate(this.path("jobs", job.id + ".json"), JSON.stringify(job)); }
   list() { return [...this.jobs.values()].sort((a, b) => b.at - a.at); }
   get(id) { return this.jobs.get(id) || null; }
+  wasRemoved(id) { return (readJson(this.path("removed.json")) || []).includes(id); }
   busy() { return this.list().some(j => j.state === "running"); }
 
   // after a restart: a remix Suno is already making is waited for again. One stopped before that has spent nothing; one
@@ -52,9 +54,9 @@ export class Remixes {
         : "The helper stopped before Suno made anything. No remix credits were used. Send it again." });
     }
   }
-  start({ title, song, style, influence, bytes }) {
+  start({ id, title, song, style, influence, bytes }) {
     if (this.busy()) throw new SunoError("busy", "A remix is already on its way. Wait for it to finish.");
-    const job = { id: randomBytes(8).toString("hex"), at: Date.now(), title, song, style, influence, state: "running", step: "upload", versions: [], note: "", error: "" };
+    const job = { id: id || randomBytes(8).toString("hex"), at: Date.now(), title, song, style, influence, state: "running", step: "upload", versions: [], note: "", error: "" };
     this.jobs.set(job.id, job);
     this.save(job);
     for (const old of this.list().slice(KEEP_JOBS)) this.remove(old.id);
@@ -71,6 +73,7 @@ export class Remixes {
     const job = this.get(id);
     if (!job || job.state === "running") return false;
     this.jobs.delete(id);
+    writePrivate(this.path("removed.json"), JSON.stringify([...(readJson(this.path("removed.json")) || []), id].slice(-1000))); // its id never starts another
     rmSync(this.path("jobs", id + ".json"), { force: true });
     for (const v of job.versions) for (const ext of Object.keys(FORMATS)) rmSync(this.path("audio", v.id + "." + ext), { force: true });
     return true;
@@ -154,6 +157,11 @@ export class Remixes {
     if (!v || v.status !== "complete" || !FORMATS[format]) throw new SunoError("not_found", "That version isn't ready.");
     const file = this.path("audio", clip + "." + format);
     if (existsSync(file)) return { bytes: readFileSync(file), type: FORMATS[format] };
+    const key = clip + "." + format;
+    if (!this.fetching.has(key)) this.fetching.set(key, this.fetchFile(clip, format, confirm, file).finally(() => this.fetching.delete(key)));
+    return this.fetching.get(key);
+  }
+  async fetchFile(clip, format, confirm, file) {
     let address = "";
     for (const end = Date.now() + 90000; !address;) {
       const r = await this.client.call("audio-download", { id: clip, format, ...(confirm ? { confirm: true } : {}) });
