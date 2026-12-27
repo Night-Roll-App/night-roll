@@ -1440,6 +1440,7 @@
   <button class="fitem" id="fileshare">🔗 Share link…</button>
   <button class="fitem" id="filedlmid">Download .mid</button>
   <button class="fitem" id="filedlaudio">Download audio…</button>
+  <button class="fitem" id="filesuno">Remix with Suno…</button>
   <button class="fitem" id="filedlscore">Export score / tab…</button>
   <button class="fitem" id="fileexportall">Export everything…</button>
   <div id="fileexportstatus" style="display:none;padding:4px 14px;font-size:0.8125rem;color:var(--gold)" aria-live="polite"></div>
@@ -1689,6 +1690,36 @@
       <div class="row"><span class="status" id="daLine"></span><button id="daCancel">Cancel</button></div>
     </div>
     <div class="status" id="daEnd" aria-live="polite"></div>
+  </div>
+</div>
+
+<div class="overlay" id="sunosheet"><!-- File ▾ → Remix with Suno… (docs/plans/2026-12-27-suno-remix.md): src/session/suno.js, tools/suno-helper.mjs -->
+  <div class="sheet">
+    <h2 id="sunosheet-h2">REMIX WITH SUNO</h2>
+    <div class="status" id="suTitle"></div>
+    <div class="status" id="suState" aria-live="polite"></div>
+    <div id="suSetup" style="display:none">
+      <div class="status">Night Roll reaches Suno through a small helper on your computer, and it isn't running. In the night-roll folder, run <code>npm run suno</code> and leave it open. The first time, it opens Suno's sign-in page.</div>
+      <div class="row"><span class="lbl">helper</span><input type="text" id="suAddress" aria-label="Helper address" autocapitalize="off" autocorrect="off" spellcheck="false"><button id="suRetry">Try again</button></div>
+    </div>
+    <div id="suSignin" style="display:none">
+      <div class="status">The helper is running. Suno needs your yes once, on its own page.</div>
+      <div class="row"><button class="primary" id="suConnect">Connect Suno</button></div>
+    </div>
+    <div id="suMake" style="display:none">
+      <div class="seg" id="suStyles" role="radiogroup" aria-label="Style"></div>
+      <div class="row" id="suOwnRow" style="display:none"><input type="text" id="suOwn" maxlength="1000" aria-label="Your own style" placeholder="genre, instruments, mood"></div>
+      <div class="row"><span class="lbl">stays</span>
+        <div class="seg" role="radiogroup" aria-label="How close it stays to your song">
+          <button id="suClose-loose" role="radio">Loose</button>
+          <button id="suClose-middle" role="radio">In between</button>
+          <button id="suClose-close" role="radio">Close to my song</button></div></div>
+      <div class="status">Sends the full mix, as you hear it now, to your Suno account. It uses your Suno credits, and Suno may make more than one version. Send only music that is yours.</div>
+      <div class="row"><button class="primary" id="suGo">Send to Suno</button></div>
+    </div>
+    <div class="status" id="suSay" aria-live="polite"></div>
+    <div id="suList"></div>
+    <audio id="suAudio" preload="none"></audio>
   </div>
 </div>
 
@@ -2288,6 +2319,7 @@
 <link rel="modulepreload" href="src/platform/zip-write.js">
 <link rel="modulepreload" href="src/audio/stems.js">
 <link rel="modulepreload" href="src/session/export-audio.js">
+<link rel="modulepreload" href="src/session/suno.js">
 <link rel="modulepreload" href="src/ui/perf.js">
 <link rel="modulepreload" href="src/platform/sw.js">
 <link rel="modulepreload" href="src/wire.js">

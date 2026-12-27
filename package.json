@@ -7,6 +7,7 @@
   "scripts": {
     "test": "node tools/run-tests.mjs",
     "bridge": "node tools/claude-bridge.mjs",
+    "suno": "node tools/suno-helper.mjs",
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test --project=chromium -g @smoke",
     "package": "node tools/package.mjs",

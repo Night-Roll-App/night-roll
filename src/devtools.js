@@ -33,6 +33,7 @@ import * as theoryKey from "./theory/key.js";
 import * as theoryOwnBeat from "./theory/own-beat.js";
 import * as modelTuplets from "./model/tuplets.js";
 import * as modelKitNotes from "./model/kit-notes.js";
+import * as modelEras from "./model/eras.js";
 import * as modelPartClef from "./model/part-clef.js";
 import * as theoryFactsCommon from "./theory/facts/common.js";
 import * as theoryFactsPattern from "./theory/facts/pattern.js";
@@ -175,6 +176,7 @@ import * as platformExportCore from "./platform/export-core.js";
 import * as platformZipWrite from "./platform/zip-write.js";
 import * as audioStems from "./audio/stems.js";
 import * as sessionExportAudio from "./session/export-audio.js";
+import * as sessionSuno from "./session/suno.js";
 import * as uiPerf from "./ui/perf.js";
 import * as platformSw from "./platform/sw.js";
 import * as hooks from "./hooks.js";
@@ -186,7 +188,7 @@ export function exposeGlobals() {
   // rule 4): nothing here is evaluation-order-sensitive, but keeping the
   // object literal out of top-level init code is the same discipline §2.2
   // asks of every other module, free to apply here too.
-  const MODULES = { edition, systems, icons, controls, piano, midiParse, midiWrite, theoryChords, theoryKey, theoryOwnBeat, modelTuplets, modelKitNotes, modelPartClef,
+  const MODULES = { edition, systems, icons, controls, piano, midiParse, midiWrite, theoryChords, theoryKey, theoryOwnBeat, modelTuplets, modelKitNotes, modelEras, modelPartClef,
                      theoryFactsCommon, theoryFactsPattern, theoryFactsForm, theoryFactsMelody, theoryFactsRhythm, theoryFactsBass, theoryFactsVoices, theoryFactsFormat,
                      theoryHarmonyRoman, theoryHarmonyCadence, theoryHarmonyNct, theoryHarmonyModulation,
                      modelCatalog, modelGrid, modelEdits, modelRollnotes,
@@ -200,7 +202,7 @@ export function exposeGlobals() {
                      inputGestures, inputRecord, inputMic, inputKeyboard,
                      askBackend, askRelay, askConnect, askConnectProviders, askTools, askActions, askContext, askBridge, askShots, askSheet, askClient, askHost, askAnnotate, askForward, askHistory, askPush, uiMacDictation,
                      uiChrome, uiTrackbar, uiMixer, uiVoiceMenu, uiNotes, uiMoreApps, playerOpenIn, uiNoteEditor, uiStudySheet, uiCoachSheet, modelCoachComments, uiSheets, uiWm, uiVellane,
-                     sessionSong, sessionAlbum, sessionFiles, sessionBoot, sessionExportAll, sessionSaveAudit, sessionExportScore, exportMusicxml, exportTab, platformExportCore, platformZipWrite, audioStems, sessionExportAudio, uiPerf, platformSw,
+                     sessionSong, sessionAlbum, sessionFiles, sessionBoot, sessionExportAll, sessionSaveAudit, sessionExportScore, exportMusicxml, exportTab, platformExportCore, platformZipWrite, audioStems, sessionExportAudio, sessionSuno, uiPerf, platformSw,
                      hooks, wire };
   for (const ns of Object.values(MODULES)) {
     for (const name of Object.keys(ns)) {

@@ -329,6 +329,8 @@ export const S = {
   viewMode: localStorage.getItem("ff1roll-view") || "roll",
   scoreModel: null,
   audioSheet: null, // Download audio's sheet: {kind: "mix" | "stems", all, end} — reset on open (session/export-audio.js)
+  suno: null, // Remix with Suno's window (session/suno.js): {state: "asking" | "off" | "signin" | "ready" | "trouble", credits, trouble, remixes, sending, say, pick (a style's index, null = his own words), own, close, files, busy, playing} — the helper holds what lasts
+  sunoTimer: 0, // its next look at the helper
   stemsOut: null, // the stems run while it lasts: {frac, line, cancelled, note (a refused ▶ or ●: {text, until})}
   exportSheet: null, // Export score / tab sheet while open: {parts: Set<ti>, tab: Set<ti>, split} — per song, reset on open (session/export-score.js)
   scoreCache: new Map(),

@@ -8,6 +8,13 @@ session start alongside the quiz.)
 
 Layout (refreshed 2026-12-01, Josh #1355): **NOW** = the 2-minute read. Then "Open items (detail)" = the full text behind NOW's lines. Older dated sections and the numbered QUESTIONS FOR JOSH list follow as before. Closed items are at the bottom under "History (closed)".
 
+## Remix with Suno (2026-12-27; branch suno-remix, plan docs/plans/2026-12-27-suno-remix.md) — built on the web, live test owed
+- Owed: the first run against the real Suno (`npm run suno -- --check` spends nothing, then one song). What Suno ANSWERS is
+  read by field names other people's code uses; the first run shows which hold. Then make tests/helpers/fake-suno.mjs answer the same.
+- Shipping it in an app: Suno's terms say nothing about apps built on its MCP server. Ask Suno before any store build.
+- The iPad app (night-roll-ipad) has nothing: it could sign in without a helper. After the web one is proved and Suno has answered.
+- A real mix of separate tracks (not a re-performance) is another service: RoEx's Tonn API takes stems, and Stems export already makes them.
+
 ## Retro Scopes view (retro-player#16, 2026-12-21; branch retro-scope, plan docs/plans/2026-12-21-retro-scope.md) — web built, device proof open
 - AC5 on a device: play 3 minutes in Scopes on the oldest supported iPhone and read the shell's underrun count (none expected; headless Chromium numbers are in the plan's "Measured"). The pause in the background is built and tested on the web.
 - AC4 has no real song yet: no web path keeps a console song as one mixed file, so only a one-recording song shows the mix scope (vm test).

@@ -1044,6 +1044,20 @@
   .dafile .daname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .dafile.off .daname { color: var(--dim); }
   .dafile.off .dot { opacity: 0.45; }
+  /* Remix with Suno (#sunosheet): the styles wrap, one box per remix */
+  #suStyles { flex-wrap: wrap; }
+  #sunosheet button { min-height: 44px; padding: 8px 14px; }
+  #sunosheet input[type="text"] { flex: 1; min-width: 0; min-height: 44px; }
+  #sunosheet code { font-family: var(--mono); color: var(--text); user-select: text; -webkit-user-select: text; }
+  #sunosheet a { color: var(--accent-text); min-height: 44px; display: inline-flex; align-items: center; }
+  #suSetup, #suSignin, #suMake, #suList { display: flex; flex-direction: column; gap: 10px; }
+  #suList { max-height: 40vh; overflow-y: auto; }
+  #sunosheet .status { color: var(--text); font-size: 0.8125rem; line-height: 1.45; }
+  #sunosheet #suSay.ok { color: var(--ok); }
+  .suremix { border: 1px solid var(--grid); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .suremix .suname { font-size: 0.875rem; overflow-wrap: anywhere; }
+  .suremix .jobbar { flex: none; }
+  .suversion { flex-wrap: wrap; }
   #dlaudiosheet #daGo, #daCancel { min-height: 44px; padding: 8px 14px; border-radius: 10px; }
   #daGo:disabled { background: var(--panel2); color: var(--dim); }
   #daRun .row { justify-content: space-between; flex-wrap: nowrap; margin-top: 8px; }

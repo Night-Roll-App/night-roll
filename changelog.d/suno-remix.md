@@ -1,0 +1,1 @@
+- Remix with Suno: File → Remix with Suno… sends your song to your own Suno account and brings it back in another style, to play, download or add as a track. It needs a small helper on your computer (npm run suno). Not yet tried against the real Suno
