@@ -2663,7 +2663,7 @@ export const IMP_READ_AGAIN = { // chip → how its stored songs are asked. rev:
     const {ram, ranges} = M.assembleRam(chain);
     return M.psfSong(ram, ranges, x.name).readRev || 0;
   }},
-  gbs: {album: true, ready: M => !!M.gbsLeftOut, again: impReadSlotAgain, left: impReadLeftOut, to: IMP_LEFT_REV}, // album: the songs share the album's one file
+  gbs: {album: true, ready: M => !!(M.gbsReadsAgain && M.gbsLeftOut), again: impReadSlotAgain, left: impReadLeftOut, to: IMP_LEFT_REV}, // album: the songs share the album's one file
   nsf: {album: true, ready: M => !!M.nsfReadsAgain, again: impReadSlotAgain},
 };
 export async function impReaderBackfill() {
