@@ -778,13 +778,14 @@ test("songs an older reader read wrong are read again by themselves: new notes, 
       draftWrite(k, {savedStamp: 0, dirty: true, title: "His " + b, order: ++i, composerUser: "Him", effectUser: "song", effect: {v: 1, isEffect: true}, capture: true, notesRev: 1, ppq: parsed.ppq, timesig: [4, 4], tempos: parsed.tempos, tracks: wrong});
       songLS.setItem("ff1roll-notes-" + k, JSON.stringify([{b1: 9, q1: 1, b2: null, q2: null, text: "loop: 5.1"}, {b1: 1, q1: 2, b2: null, q2: null, text: "his note"}]));
       songLS.setItem(loudCacheSlot(k), JSON.stringify({lufs: -9, peak: 1}));
+      songLS.setItem(loudCacheSlotOld(k), JSON.stringify({lufs: -9, peak: 1}));
       await idbNsfPut("made-up-party", null, {[b]: {n: 1, secs: 74.5, bytes: __files[b]}}, "usf", {"made-up.usflib": __lib});
     }
     draftWrite("albums/n64/other/a.mid", {title: "Other", capture: true, ppq: 96, timesig: [4, 4], tempos: parsed.tempos, tracks: wrong});
     draftWrite("albums/snes/other/b.mid", {title: "Snes", capture: true, ppq: 96, timesig: [4, 4], tempos: parsed.tempos, tracks: wrong});
     await idbNsfPut("other", null, {a: {n: 1, secs: 5, bytes: __files["first-song"]}}, "usf", {"made-up.usflib": __lib});
   })()`);
-  const read = async b => JSON.parse(await app.run(`(async () => { const d = await draftRead(${at(b)}), r = await idbNsfGet("made-up-party"); return JSON.stringify({p: d.tracks.flatMap(t => t.notes.map(n => n.p)), title: d.title, order: d.order, composer: d.composerUser, mine: d.effectUser, effect: d.effect, rev: d.readRev, anns: JSON.parse(songLS.getItem("ff1roll-notes-" + ${at(b)}) || "[]").map(a => a.text), secs: r.tracks["${b}"].secs, kept: !!r.tracks["${b}"].bytes, loud: loudCacheGet(${at(b)})}); })()`));
+  const read = async b => JSON.parse(await app.run(`(async () => { const d = await draftRead(${at(b)}), r = await idbNsfGet("made-up-party"); return JSON.stringify({p: d.tracks.flatMap(t => t.notes.map(n => n.p)), title: d.title, order: d.order, composer: d.composerUser, mine: d.effectUser, effect: d.effect, rev: d.readRev, anns: JSON.parse(songLS.getItem("ff1roll-notes-" + ${at(b)}) || "[]").map(a => a.text), secs: r.tracks["${b}"].secs, kept: !!r.tracks["${b}"].bytes, loud: loudCacheGet(${at(b)}, true)}); })()`));
   const before = await Promise.all(["first-song", "second-song", "held-song"].map(read));
   assert.equal(new Set(before.map(x => x.p.join())).size, 1, "as the old reader left them: one song three times");
   // "other": an album whose reader never changed (readRev absent)

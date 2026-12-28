@@ -54,7 +54,7 @@ import { setOrigin } from "../model/provenance.js";
 import { LINK_SONGS } from "../platform/base.js";
 import { serializeNotesList } from "../model/rollnotes.js";
 import { idbNsfGet } from "../platform/storage.js";
-import { loudCacheSlot } from "../audio/levels.js";
+import { loudCacheSlot, loudCacheSlotOld } from "../audio/levels.js";
 import { chipVaultFile } from "../audio/chip.js";
 import { chipExtraVault } from "../audio/chip.js";
 import { albumMetaCache } from "../model/provenance.js";
@@ -2639,6 +2639,7 @@ export async function impReaderBackfill() {
           if (anns.length) songLS.setItem("ff1roll-notes-" + k, JSON.stringify(anns)); else songLS.removeItem("ff1roll-notes-" + k);
         }
         songLS.removeItem(loudCacheSlot(k));
+        songLS.removeItem(loudCacheSlotOld(k)); // still read as a fallback: it measured the wrong song
         await idbNsfPut(slug, null, {[base]: {...tr, secs: cap.secs}}, "usf");
         const latest = await draftRead(k); // a title or a mark he changed while the files were saved stays; a deleted song stays gone
         if (!due(latest)) continue;
