@@ -122,3 +122,18 @@ export function makeScriptGBS(writes, name = "Night Roll script test") {
   out.set(code, 0x70);
   return out;
 }
+
+// A GBS from raw SM83 bytes: INIT at $0400, PLAY right after it. tac/tma: the header's timer; pages: {n: bytes}, laid at
+// the start of 16K page n (1 = $4000), for a file longer than two pages.
+export function makeRawGBS(init, play, {tac = 0, tma = 0, pages = {}, name = "Night Roll raw test"} = {}) {
+  const LOAD = 0x0400, code = [...init, ...play];
+  const size = Math.max(code.length, ...Object.entries(pages).map(([n, b]) => n * 0x4000 + b.length - LOAD));
+  const out = new Uint8Array(0x70 + size), u16 = (at, v) => { out[at] = v & 0xFF; out[at + 1] = v >> 8; };
+  out.set([0x47, 0x42, 0x53, 1, 1, 1]);
+  u16(0x06, LOAD); u16(0x08, LOAD); u16(0x0A, LOAD + init.length); u16(0x0C, 0xFFFE);
+  out[0x0E] = tma; out[0x0F] = tac;
+  for (let i = 0; i < name.length; i++) out[0x10 + i] = name.charCodeAt(i);
+  out.set(code, 0x70);
+  for (const [n, b] of Object.entries(pages)) out.set(b, 0x70 + n * 0x4000 - LOAD);
+  return out;
+}

@@ -10,6 +10,7 @@ import { findVB, parseVAB, vagPcm } from "../tools/psx/vab.mjs";
 import { scanMagic } from "../tools/psx/psf.mjs";
 import { renderSpu } from "../tools/psx/spu-render.mjs";
 import { makeTestVAB, makeExe, makePSF, encodeAdpcm, sine } from "../tools/psx/make-test-seq.mjs";
+import { makeScriptGBS } from "../tools/gbs/make-test-gbs.mjs";
 import { createApp, makeFakeIdb } from "./harness.mjs";
 
 const le32 = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
@@ -160,11 +161,25 @@ test("PlayStation songs an older reader read wrong are read again by themselves;
     }
   })()`);
   const read = async b => JSON.parse(await app.run(`(async () => { const d = await draftRead(${q(b)}); return JSON.stringify({p: d.tracks.flatMap(t => t.notes.map(n => n.p)), title: d.title, order: d.order, composer: d.composerUser, mine: d.effectUser, rev: d.readRev, anns: JSON.parse(songLS.getItem("ff1roll-notes-" + ${q(b)}) || "[]").map(a => a.text), loud: !!loudCacheGet(${q(b)}, true)}); })()`));
+  // a Game Boy album beside it, for an update over both repairs at once: neither re-read stands in the other's way
+  const gb = {}; for (const f of ["gbs/gbs", "nsf/nsf", "nsf/notes", "nsf/midi-write", "gbs/notes"]) Object.assign(gb, await import("../tools/" + f + ".mjs"));
+  app.context.__G = gb; app.context.__gb = makeScriptGBS([[1, 0xFF12, 0xF0], [1, 0xFF13, 0], [1, 0xFF14, 0x86], [60, 0xFF12, 0]]);
+  app.run("chipModules.cache.gbs = {...__G, gbsReadsAgain: undefined}");
+  await app.run(`(async () => {
+    draftWrite("albums/game-boy/made-up-gb/a.mid", {title: "Gb", capture: true, ppq: 96, timesig: [4, 4], tempos: [{tick: 0, sec: 0, usq: 500000}], tracks: [{name: "pulse1", notes: [{t: 0, d: 96, p: 60, v: 90, ch: 0}]}]});
+    await idbNsfPut("made-up-gb", __gb, {a: {n: 1, secs: 6}}, "gbs");
+  })()`);
+  const gbRev = () => app.run(`JSON.parse(songLS.getItem("ff1roll-draft-albums/game-boy/made-up-gb/a.mid")).readRev`);
   assert.equal(await app.run("impReaderBackfill()"), 1);
+  assert.equal(gbRev(), undefined, "an older Game Boy module in the cache: asked again next time, the PlayStation songs are read");
   const [a, b, c] = await Promise.all(Object.keys(app.context.__files).map(read));
   assert.equal(a.p.length, LONG.length, "the second song of the bundle: " + a.p);
   assert.deepEqual([a.title, a.order, a.composer, a.mine, a.rev, a.anns, a.loud], ["His second-of-three", 1, "Him", "song", 1, ["his note"], false]);
   assert.deepEqual([b.p, b.rev, b.loud], [[33], 1, true], "read right all along: nothing of it changes");
   assert.deepEqual([c.p, c.rev, c.title], [[33], 1, "His no-instruments"], "refused now: it stays as it was");
+  app.run("chipModules.cache.gbs = __G");
+  await app.run("impReaderBackfill()");
+  assert.equal(gbRev(), 1, "the Game Boy song is asked too");
+  app.run("idbNsfGet = async () => { throw new Error('opened again'); }");
   assert.equal(await app.run("impReaderBackfill()"), 0, "once");
 });

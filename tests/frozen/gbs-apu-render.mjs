@@ -1,4 +1,5 @@
-// FROZEN copy (2026-11-29, before docs/plans/2026-11-29-stream-all-chips.md step 1): the test oracle for tests/register-stream.test.mjs. Never edit; only the import paths were changed.
+// FROZEN copy, taken again on 2026-12-28 (#3699: the sound changed on purpose, averages and no thump; what it should be
+// is in tests/gbs-chip.test.mjs): the test oracle for tests/register-stream.test.mjs. Never edit.
 // Game Boy APU sample renderer: the captured register log (the same apuLog
 // the note reconstructor reads) played through the DMG's actual DSP state
 // machines — duty sequencers, hardware envelopes, length counters, the
@@ -10,8 +11,9 @@
 //   -> {pulse1, pulse2, wave, noise: Float32Array, sampleRate, seconds}
 // Per-channel buffers so the app's mute/solo gain nodes keep working; the
 // stereo mix is folded to mono per channel (NR51 routes, NR50 scales).
-import { microYield } from "./nsf.mjs";
+import { microYield } from "../../tools/nsf/nsf.mjs";
 import { GB_CLOCK } from "./gbs.mjs";
+const BOOT_WAVE = [10, 12, 13, 13, 13, 10, 4, 8, 3, 6, 0, 2, 12, 15, 1, 6, 2, 12, 0, 4, 14, 5, 2, 12, 10, 12, 13, 13, 13, 10, 4, 8];
 
 const DUTY = [
   [0, 0, 0, 0, 0, 0, 0, 1],
@@ -21,16 +23,15 @@ const DUTY = [
 ];
 const SEQ_CYCLES = GB_CLOCK / 512; // frame-sequencer period in T-states
 
-export async function renderApu(apuLog, frames, frameSec, opts = {}) {
-  const sampleRate = opts.sampleRate || 44100;
-  const keepFrames = opts.keepFrames || frames;
-  const seconds = keepFrames * frameSec;
-  const N = Math.ceil(seconds * sampleRate);
-  const out = {
-    pulse1: new Float32Array(N), pulse2: new Float32Array(N),
-    wave: new Float32Array(N), noise: new Float32Array(N),
-    sampleRate, seconds,
-  };
+// The renderer with its state kept between calls (docs/plans/2026-11-29-stream-all-chips.md step 1b): renderApu
+// below is one call over the whole song, a fill session (createGbsStream) calls it a slice at a time. A write lands
+// on output sample floor((frame × frameSec + cycle / GB_CLOCK) × sampleRate); writes not yet applied are kept sorted
+// by (that sample, log order), exactly the old global sort, so before rendering up to sample s every write that can
+// land at or before s must have been pushed. The 20 Hz DC high-pass keeps its state per channel across slices.
+export const GB_PARTS = ["pulse1", "pulse2", "wave", "noise"];
+// a snapshot's plain state back into the live objects the closures hold (typed arrays copied over, objects by field)
+function setDeepGb(t, s) { for (const k in s) { const v = s[k]; if (ArrayBuffer.isView(v)) t[k].set(v); else if (v && typeof v === "object" && t[k] && typeof t[k] === "object") setDeepGb(t[k], v); else t[k] = v; } }
+export function createGbApuRenderer({sampleRate = 44100, frameSec} = {}) {
   const cps = GB_CLOCK / sampleRate; // T-states per output sample
 
   // ---- channel states
@@ -40,7 +41,7 @@ export async function renderApu(apuLog, frames, frameSec, opts = {}) {
     len: 0, lenEnable: false, env: mkEnv(),
     sweep: {pace: 0, dir: 0, shift: 0, timer: 0, shadow: 0, enabled: false},
   }));
-  const w = {dac: false, on: false, level: 0, period: 0, timer: 0, pos: 0, len: 0, lenEnable: false, ram: new Uint8Array(32)};
+  const w = {dac: false, on: false, level: 0, period: 0, timer: 0, pos: 0, len: 0, lenEnable: false, ram: Uint8Array.from(BOOT_WAVE)};
   const n = {dac: false, on: false, shift: 0, width: 0, div: 0, timer: 0, lfsr: 0, len: 0, lenEnable: false, env: mkEnv()};
   let power = false, nr50 = 0, nr51 = 0;
 
@@ -75,11 +76,11 @@ export async function renderApu(apuLog, frames, frameSec, opts = {}) {
     Object.assign(p[0].sweep, {pace: 0, dir: 0, shift: 0}); nr50 = 0; nr51 = 0;
   };
   const write = (addr, v) => {
+    if (addr >= 0xFF30 && addr <= 0xFF3F) { const i = (addr - 0xFF30) * 2; w.ram[i] = v >> 4; w.ram[i + 1] = v & 0xF; return; } // its memory has no power switch
     if (addr === 0xFF26) { const was = power; power = !!(v & 0x80); if (was && !power) powerOff(); return; }
     if (!power) return;
     if (addr === 0xFF24) { nr50 = v; return; }
     if (addr === 0xFF25) { nr51 = v; return; }
-    if (addr >= 0xFF30 && addr <= 0xFF3F) { const i = (addr - 0xFF30) * 2; w.ram[i] = v >> 4; w.ram[i + 1] = v & 0xF; return; }
     if (addr >= 0xFF10 && addr <= 0xFF19) { // pulses
       const ch = addr < 0xFF15 ? p[0] : p[1];
       switch (addr - (addr < 0xFF15 ? 0xFF10 : 0xFF15)) {
@@ -136,78 +137,135 @@ export async function renderApu(apuLog, frames, frameSec, opts = {}) {
     if (seqStep === 7) { clockEnv(p[0]); clockEnv(p[1]); clockEnv(n); }
   };
 
-  // ---- register writes sorted and indexed by sample position
-  const writes = [];
-  for (const wr of apuLog) {
-    const t = wr.frame * frameSec + (wr.cycle || 0) / GB_CLOCK;
-    writes.push({i: Math.floor(t * sampleRate), addr: wr.addr, value: wr.value, order: writes.length});
-  }
-  writes.sort((a, b) => a.i - b.i || a.order - b.order);
+  // ---- register writes, indexed by sample position; `pend` holds the ones not yet applied, sorted
+  let pend = [], pi = 0, count = 0;
+  const cmp = (a, b) => a.i - b.i || a.order - b.order;
 
-  // DAC: 0-15 -> -1..+1 while on, 0 when off. Panning folds to mono: both
-  // sides 1, one side ½, unrouted 0; NR50 scales by (L+1 + R+1)/16.
-  const dac = v => v / 7.5 - 1;
+  // DAC: 0-15 -> 0..2, and the output stage below takes the middle away. Zero is zero whatever is switched: the chip's
+  // DAC rests at -1 while on and at 0 while off, so a driver that switches it (or the panning, or NR50) around a soft
+  // drum made a thump ten times the drum's level, which no other player of these files has and which held the whole
+  // song's loudness down (LOUD_PEAK_CAP). Panning folds to mono: both sides 1, one side ½, unrouted 0; NR50 scales by
+  // (L+1 + R+1)/16.
+  const dac = v => v / 7.5;
   const gain = (bit) => {
     const l = (nr51 >> (bit + 4)) & 1, r = (nr51 >> bit) & 1;
     const lv = ((nr50 >> 4) & 7) + 1, rv = (nr50 & 7) + 1;
     return 0.25 * (l * lv + r * rv) / 16; // 0.25: four channels sum inside ±1
   };
+  // the console's output stage is AC-coupled: strip the DC of a channel that plays
+  const hp = Math.exp(-2 * Math.PI * 20 / sampleRate);
+  const fst = {};
+  for (const name of GB_PARTS) fst[name] = {pi: 0, po: 0};
 
-  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-  let last = now(), wi = 0;
-  for (let i = 0; i < N; i++) {
-    while (wi < writes.length && writes[wi].i <= i) { write(writes[wi].addr, writes[wi].value); wi++; }
-    seqAcc += cps;
-    while (seqAcc >= SEQ_CYCLES) { seqAcc -= SEQ_CYCLES; seqTick(); }
-    // pulses: duty step every (2048 - period) * 4 T-states
-    for (let k = 0; k < 2; k++) {
-      const ch = p[k];
-      if (ch.dac && power) {
-        ch.timer -= cps;
-        while (ch.timer <= 0) { ch.timer += (2048 - ch.period) * 4; ch.pos = (ch.pos + 1) & 7; }
-        const v = ch.on ? DUTY[ch.duty][ch.pos] * ch.env.vol : 0;
-        out[k ? "pulse2" : "pulse1"][i] = dac(v) * gain(k);
-      }
-    }
-    // wave: one 4-bit sample every (2048 - period) * 2 T-states, 32 per pass
-    if (w.dac && power) {
-      w.timer -= cps;
-      while (w.timer <= 0) { w.timer += (2048 - w.period) * 2; w.pos = (w.pos + 1) & 31; }
-      const s = w.on && w.level ? w.ram[w.pos] >> (w.level - 1) : 0;
-      out.wave[i] = dac(s) * gain(2);
-    }
-    // noise: LFSR clocked every (div ? 16*div : 8) << shift T-states
-    if (n.dac && power) {
-      if (n.shift < 14) {
-        n.timer -= cps;
-        const per = (n.div ? 16 * n.div : 8) << n.shift;
-        while (n.timer <= 0) {
-          n.timer += per;
-          const x = ((n.lfsr ^ (n.lfsr >> 1)) & 1) ^ 1; // XNOR of bits 0,1 feeds bit 15 (and 7 in short mode)
-          n.lfsr = (n.lfsr & 0x7FFF) | (x << 15);
-          if (n.width) n.lfsr = (n.lfsr & ~0x80) | (x << 7);
-          n.lfsr >>= 1;
+  let pos = 0;
+  const renderInto = (out, offset, cnt) => {
+    const base = offset - pos;
+    const end = pos + cnt;
+    for (let i = pos; i < end; i++) {
+      while (pi < pend.length && pend[pi].i <= i) { write(pend[pi].addr, pend[pi].value); pi++; }
+      seqAcc += cps;
+      while (seqAcc >= SEQ_CYCLES) { seqAcc -= SEQ_CYCLES; seqTick(); }
+      const o = i + base;
+      // Every channel gives its average over the output sample, not the step it is on at the end of it. The noise
+      // register runs up to 524 kHz, twelve steps in a sample: one of them read alone gave the hiss of every fast drum
+      // at full level, 11 to 15 dB too loud; a high wave note folded down to a wrong pitch the same way.
+      // pulses: duty step every (2048 - period) * 4 T-states
+      for (let k = 0; k < 2; k++) {
+        const ch = p[k];
+        if (ch.dac && power) {
+          const table = DUTY[ch.duty], per = (2048 - ch.period) * 4;
+          let sum = 0, left = cps;
+          while (ch.timer <= left) { sum += table[ch.pos] * ch.timer; left -= ch.timer; ch.timer = per; ch.pos = (ch.pos + 1) & 7; }
+          ch.timer -= left; sum += table[ch.pos] * left;
+          out[k ? "pulse2" : "pulse1"][o] = dac(ch.on ? ch.env.vol * sum / cps : 0) * gain(k);
         }
       }
-      const v = n.on && (n.lfsr & 1) ? n.env.vol : 0;
-      out.noise[i] = dac(v) * gain(3);
+      // wave: one 4-bit sample every (2048 - period) * 2 T-states, 32 per pass
+      if (w.dac && power) {
+        const on = w.on && w.level > 0, down = w.level - 1, per = (2048 - w.period) * 2;
+        let sum = 0, left = cps;
+        while (w.timer <= left) { if (on) sum += (w.ram[w.pos] >> down) * w.timer; left -= w.timer; w.timer = per; w.pos = (w.pos + 1) & 31; }
+        w.timer -= left; if (on) sum += (w.ram[w.pos] >> down) * left;
+        out.wave[o] = dac(sum / cps) * gain(2);
+      }
+      // noise: LFSR clocked every (div ? 16*div : 8) << shift T-states
+      if (n.dac && power) {
+        let high = 0, left = cps; // T-states of this sample the output bit was high
+        if (n.shift < 14) {
+          const per = (n.div ? 16 * n.div : 8) << n.shift;
+          while (n.timer <= left) {
+            if (n.lfsr & 1) high += n.timer;
+            left -= n.timer; n.timer = per;
+            const x = ((n.lfsr ^ (n.lfsr >> 1)) & 1) ^ 1; // XNOR of bits 0,1 feeds bit 15 (and 7 in short mode)
+            n.lfsr = (n.lfsr & 0x7FFF) | (x << 15);
+            if (n.width) n.lfsr = (n.lfsr & ~0x80) | (x << 7);
+            n.lfsr >>= 1;
+          }
+          n.timer -= left;
+        }
+        if (n.lfsr & 1) high += left;
+        out.noise[o] = dac(n.on ? n.env.vol * high / cps : 0) * gain(3);
+      }
     }
-    if ((i & 0x3FFF) === 0 && now() - last >= 35) {
-      if (opts.onProgress) opts.onProgress(i / N);
+    for (const name of GB_PARTS) {
+      const buf = out[name], f = fst[name];
+      let prevIn = f.pi, prevOut = f.po;
+      for (let i = offset; i < offset + cnt; i++) {
+        const x = buf[i];
+        const y = x - prevIn + hp * prevOut;
+        prevIn = x; prevOut = y; buf[i] = y;
+      }
+      f.pi = prevIn; f.po = prevOut;
+    }
+    pos = end;
+    return out;
+  };
+
+  // every value the next sample depends on (step 8's window seek), the writes not yet applied included
+  const snapshot = () => ({...structuredClone({p, w, n, fst, power, nr50, nr51, seqAcc, seqStep, count, pos}), pend: pend.slice(pi)});
+  const restore = s => {
+    setDeepGb(p, s.p); setDeepGb(w, s.w); setDeepGb(n, s.n); setDeepGb(fst, s.fst);
+    power = s.power; nr50 = s.nr50; nr51 = s.nr51; seqAcc = s.seqAcc; seqStep = s.seqStep; count = s.count; pos = s.pos;
+    pend = s.pend.slice(); pi = 0;
+  };
+  return {
+    snapshot, restore,
+    push(list) { // APU log entries, in log order, after every entry pushed before
+      if (pi) { pend = pend.slice(pi); pi = 0; }
+      const fresh = [];
+      for (const wr of list) {
+        const t = wr.frame * frameSec + (wr.cycle || 0) / GB_CLOCK;
+        fresh.push({i: Math.floor(t * sampleRate), addr: wr.addr, value: wr.value, order: count++});
+      }
+      pend = pend.length ? pend.concat(fresh) : fresh;
+      pend.sort(cmp);
+    },
+    renderInto,
+    render(cnt) { return renderInto({pulse1: new Float32Array(cnt), pulse2: new Float32Array(cnt), wave: new Float32Array(cnt), noise: new Float32Array(cnt)}, 0, cnt); },
+    get pos() { return pos; },
+  };
+}
+
+export async function renderApu(apuLog, frames, frameSec, opts = {}) {
+  const sampleRate = opts.sampleRate || 44100;
+  const keepFrames = opts.keepFrames || frames;
+  const seconds = keepFrames * frameSec;
+  const N = Math.ceil(seconds * sampleRate);
+  const out = {
+    pulse1: new Float32Array(N), pulse2: new Float32Array(N),
+    wave: new Float32Array(N), noise: new Float32Array(N),
+    sampleRate, seconds,
+  };
+  const r = createGbApuRenderer({sampleRate, frameSec});
+  r.push(apuLog);
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  let last = now();
+  for (let i = 0; i < N; i += 0x4000) {
+    r.renderInto(out, i, Math.min(0x4000, N - i));
+    if (i + 0x4000 < N && now() - last >= 35) {
+      if (opts.onProgress) opts.onProgress((i + 0x4000) / N);
       await microYield();
       last = now();
-    }
-  }
-  // the console's output stage is AC-coupled: strip the DAC's DC step (a
-  // silent channel sits at -1 otherwise, and that pops on mute/solo)
-  const hp = Math.exp(-2 * Math.PI * 20 / sampleRate);
-  for (const name of ["pulse1", "pulse2", "wave", "noise"]) {
-    const buf = out[name];
-    let prevIn = 0, prevOut = 0;
-    for (let i = 0; i < N; i++) {
-      const x = buf[i];
-      const y = x - prevIn + hp * prevOut;
-      prevIn = x; prevOut = y; buf[i] = y;
     }
   }
   return out;

@@ -8,7 +8,7 @@ import { pitchName, toNotesTxt as nsfToNotesTxt, collapseSlides,
          lastRegisterChangeFrame, trimSustainedTail } from "../nsf/notes.mjs";
 import { microYield } from "../nsf/nsf.mjs"; // an export every cached copy of nsf.mjs has: this file's nested imports carry no ?v buster
 import { makeMidi as nsfMakeMidi } from "../nsf/midi-write.mjs";
-import { GB_CLOCK } from "./gbs.mjs";
+import { GB_CLOCK, BOOT_WAVE } from "./gbs.mjs";
 
 export { pitchName, detectLoop, detectLoopAsync, backportTiming, fitBpm,
          lastRegisterChangeFrame, trimSustainedTail };
@@ -84,7 +84,7 @@ function* reconstructSteps(apuLog, frames, frameSec) {
     wave: mk(0xFF1A, "wave"),
     noise: mk(0xFF1F, "noise"),
   };
-  const waveRam = new Uint8Array(32);
+  const waveRam = Uint8Array.from(BOOT_WAVE);
   const tables = new Map(); // wave RAM contents -> program number, first use first
   const progOf = () => { const k = waveRam.join(","); if (!tables.has(k)) tables.set(k, Math.min(127, tables.size)); return tables.get(k); };
   const idx = {pulse1: 0, pulse2: 1, wave: 2, noise: 3};
@@ -232,6 +232,7 @@ function* reconstructSteps(apuLog, frames, frameSec) {
   for (const w of apuLog) {
     if ((++step & 2047) === 0) yield;
     const {addr, value, frame} = w;
+    if (frame > frames) break; // a call that ran on past the end of the capture
     advanceTo(frame * frameSec + (w.cycle || 0) / GB_CLOCK);
     if (addr === 0xFF26) { // NR52: power. Off clears every register.
       const was = power;
@@ -239,7 +240,7 @@ function* reconstructSteps(apuLog, frames, frameSec) {
       if (was && !power) powerOff(frame);
       continue;
     }
-    if (!power) continue; // registers are read-only while the APU is off
+    if (!power && !(addr >= 0xFF30 && addr <= 0xFF3F)) continue; // registers are read-only while the APU is off, the wave memory is not
     if (addr === 0xFF25) { // NR51 panning: both bits clear = mixed nowhere
       nr51 = value;
       for (const name of Object.keys(ch)) { const cur = open[name]; if (cur && cur.panSeries) push(cur.panSeries, frame - cur.startFrame, panOf(nr51, idx[name])); }
