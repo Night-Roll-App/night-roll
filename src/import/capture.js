@@ -804,7 +804,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     // the session (never the repo — *.nsf is gitignored ROM music).
     // A one-file album's bytes go in with the session's first track only: idbNsfPutNow keeps the record's bytes
     // when handed none, and re-sending the whole file with every track was a full copy of it each time.
-    const first = sess.bytesStored !== slug, len = (((sess.trackList || []).find(e => e.n === n)) || {}).len, said = len ? {stated: len} : {}; // stated: how long the file says it is (import-check.js: a song cut short)
+    const first = sess.bytesStored !== slug, len = (((sess.trackList || []).find(e => e.n === n)) || {}).len, said = len && !cap.looped && !cap.loopAnchor ? {stated: len} : {}; // stated: how long the file says it is, for import-check.js (a song cut short); a song that loops ends where its loop is found, so its file's word says nothing
     if (row.vault) idbNsfPut(slug, null, {[base]: {n: slot, secs: cap.secs, ...said, vault: row.vault, bytes: row.bytes}}, sess.chip); // a non-first file's track: its file rides in its entry, the album's record bytes stay the first file's
     else if (sess.bytes) { sess.bytesStored = slug; idbNsfPut(slug, first ? sess.bytes : null, {[base]: {n: slot, secs: cap.secs, ...said}}, sess.chip); }
     else if (row.bytes && CHIPS[sess.chip || "nsf"].keepBytes) idbNsfPut(slug, null, {[base]: {n: 1, secs: cap.secs, ...said, bytes: row.bytes}}, sess.chip); // a per-file set with a renderer: the track's own file rides in its entry (64 KB an .spc)

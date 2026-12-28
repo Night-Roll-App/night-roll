@@ -6780,7 +6780,7 @@ pure, no Node in it) is imported by both, and `renderSong` (check-worker.mjs) re
 - **Where it is kept.** `nr-import-checks` in the song store, by folder. `impReaderBackfill` drops a verdict with a fault
   when it reads a song of that album again (`impCheckStale`); a fault is also tested again once a day.
 - No worker on the page, no file kept (Genesis), no memory: nothing is claimed.
-- `stated` in the chip record's track entry is the file's own length, written by imports from here on.
+- `stated` in the chip record's track entry is the file's own length, written by imports from here on, for songs that do not loop.
 
 **PlayStation, PlayStation 2 and Nintendo 64 against an exact emulator: a plan.**
 Both are test tools outside the app, fetched at a pinned commit like
