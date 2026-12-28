@@ -2,8 +2,25 @@
 
 Made by `node tools/shared-tests.mjs make` from the files in `parity/tests`. Do not edit this page.
 
-19 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
+20 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
 The web's are played without a browser, so its answers about what is on screen, hidden or written on a button come from the page's markup and the app's own changes to it, not from a drawn page.
+
+## A note typed and not saved is kept, and its question goes away with Discard
+
+`annotation-unsaved`
+
+Start from the song "tune".
+
+1. Tap  Footer: Notes menu > open.
+2. Tap  Footer: Notes menu > new.
+   - Then  Annotation: text  is on screen.
+   - Then  Annotation: unsaved changes (Save, Discard) > save  is not on screen.
+3. Type "the tune starts here" in  Annotation: text.
+4. Tap  Footer: Notes menu > open.
+5. Tap  Footer: Notes menu > new.
+   - Then  Annotation: unsaved changes (Save, Discard) > save  is on screen.
+6. Tap  Annotation: unsaved changes (Save, Discard) > discard.
+   - Then  Annotation: unsaved changes (Save, Discard) > save  is not on screen.
 
 ## Download the song as a .mid with the same notes
 
