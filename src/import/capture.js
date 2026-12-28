@@ -2640,7 +2640,9 @@ export async function impReaderBackfill() {
         }
         songLS.removeItem(loudCacheSlot(k));
         await idbNsfPut(slug, null, {[base]: {...tr, secs: cap.secs}}, "usf");
-        const {effect, ...rest} = now; // its verdict came from the wrong song's length (impEffectsBackfill gives it a new one)
+        const latest = await draftRead(k); // a title or a mark he changed while the files were saved stays; a deleted song stays gone
+        if (!due(latest)) continue;
+        const {effect, ...rest} = latest; // its verdict came from the wrong song's length (impEffectsBackfill gives it a new one)
         if (!(await draftWriteMarked(k, {...rest, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], tempos: parsed.tempos, tracks, readRev: IMP_READ_REV}, true))) return done;
         done++;
         if (chip.key === k) { chip.key = null; updateChipBtn(); }
