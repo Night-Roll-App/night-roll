@@ -234,7 +234,9 @@ Legacy of Darkness, Goemon series, Hybrid Heaven, Nagano '98), `SSEQ`
 `MIDx` (EA Sports), `TitusMidi`, `PaperMario`, `MarioParty`, plus games
 that ship tracker modules (`ImpulseTracker`, `MultipartZLibXMFastTracker2`).
 Each is a separate reverse-engineering job; the tool's source is the
-documentation.
+documentation. `MarioParty` is read since 2026-12-28 for Mario Party 2 and 3
+(rare.mjs `findSongRows`; NIGHT-ROLL.md "N64: a song driver with one row per
+song").
 
 ## 3. Open-source extractors to learn from
 

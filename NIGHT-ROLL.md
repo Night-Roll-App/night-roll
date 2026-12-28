@@ -10172,6 +10172,41 @@ variants; unmasking one changes its lazyusf2 render. Tests: "SDK sequence
 players in RAM…" (tests/n64-rare.test.mjs, the deciding bytes); "DK64 (real
 rip): the sequence players pick the song…" (tests/n64-real.test.mjs).
 
+## N64: a song driver with one row per song (Mario Party 2 and 3, 2026-12-28, #3675)
+
+Both albums came in as one song 81 and 83 times. The rips' files each set one register (a0 at the parked PC:
+MP2 0x80010E7C, MP3 0x8004A520 → 0x8000332C); the reader knew no table for it and fell back to `miniRamSequence`,
+the one song still in memory. Read from those play functions: Hudson's driver over the SDK player keeps a struct
+`{players*, rows*, bank sets*}` and 16-byte rows `{u8 player, u8 volume, u8 bank, s8 bank set, u32, u32 ROM, u32 size}`,
+the plain ALCSeq at ROM, the bank an index into one B1 file of 52 / 54 banks.
+
+- `findSongRows(ram)` finds it by shape (no game named; asked last, after the three older tables); `argA0` is the
+  row. The song a player already holds is not read from ROM again, so the rip has it only in the player's buffer
+  (`buffers`: MP2 Pirate Land, MP3 Select File). The row names the bank (`banksOfFile`; `pickBank` guesses only where
+  nothing names one) and the player volume (`res.songVolume`, the render's level).
+- These players hold chanMask 0x00FF while channels 8..15 sound: the mask is not applied here.
+- **Refusal** (`picksByNumber` + `sameAsLibrary`): no table, a file that sets a small number in a0..a3, and the
+  memory's song the library's own → "this game picks its songs in a way the app cannot read yet, so this song was
+  left out". So is a file that sets nothing while the library is
+  parked at a call that takes a number (`usesA0`: the code at the saved PC still reads a0). A set of an unknown driver
+  now makes no album instead of one song under every name. Turok (15 files, one song before) is refused: its songs
+  are RNC-packed behind the game's own cache, not read yet.
+- **Killer Instinct Gold** had the same fault (47 files, one song). Its table is the SDK's 'S1' file, which
+  `findSeqFileInRam` refused because the rip keeps one of its 48 songs whole; a trimmed song (90 % there) that reads
+  with notes now counts. A song missing from ROM is the one in memory of its exact size; written silence of over
+  30 s after a jingle's last note is not its length. All 47 checked against the same trace.
+- **Truth**: lazyusf2 (derselbst's copy; mupen64plus code, GPL-2; a test tool only, outside the repo), the driver's own voices
+  read from RDRAM while it plays: song id, bank address, every note-on (channel, key, velocity, sound). All 164 files:
+  right song, right bank; the game's note-ons are ours but for 17 of 177,457, the same sample for 532,645 of 532,651.
+  Our extra 4,700 are repeats inside one audio frame, which the trace cannot see.
+- `SparseImage.write` appends a chunk that lies after the last one: a song loads in 0.4 s, was 5 s.
+- **Songs already on a device**: `impReaderBackfill` (capture.js, after the credits at launch). The reader says which
+  sets an older one read wrong (`res.readRev`); their songs are captured again from the kept files, one a turn, and
+  the stub gets `readRev`. Notes, tempo, length, loop note, loudness and effect verdict are new; key, title, place,
+  composer, marks, annotations and lists stay. Other N64 albums are only marked.
+
+Tests: "song rows…", "no table found…", "the SDK sequence file in RAM…", "songs an older reader read wrong…" (tests/n64-rare.test.mjs, made-up songs).
+
 ## PS1 capture v2 — glide links, slide bends, levels, programs, reverb, pan fades (2026-10-07)
 
 docs/plans/2026-10-07-capture-audit-2-and-glide.md §3.2 "PS1". What an AKAO

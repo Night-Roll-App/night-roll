@@ -10,13 +10,14 @@ import zlib from "node:zlib";
 import { inflateRaw, decompress1172, is1172, parseCSeq, cseqNotes, unrollTracks, findMusicTable, miniOverrideWords, miniRareTrack,
          findRareBankFile, readRareBank, isKitInstrument, envelopeGain, renderRare, rareSequenceOfSet, ENV_FLOOR, panGains,
          findFxParams, SdkFx, SMALLROOM_FX, attachGains, parse1172, findRamSequences, miniRamSequence, findSeqFileInRam,
-         miniOverrideRegs, findRareBanks, sampleDecay, attachVoiceShapes, SHAPE_LEVELS, findSeqPlayers, maskedChannels, tagSeconds } from "../tools/n64/rare.mjs";
+         miniOverrideRegs, findRareBanks, sampleDecay, attachVoiceShapes, SHAPE_LEVELS, findSeqPlayers, maskedChannels, tagSeconds, findSongRows, banksOfFile } from "../tools/n64/rare.mjs";
 import { readSmf } from "../tools/capture-diff.mjs";
 import { SparseImage, PJ64_RDRAM, rdramOf } from "../tools/n64/usf.mjs";
 import { sequenceOfSet } from "../tools/n64/capture.mjs";
 import { renderN64 } from "../tools/n64/render.mjs";
 import { toMidi, channelGroups, splitSlides, toNotesTxt } from "../tools/n64/notes.mjs";
 import { TICKS_PER_BEAT } from "../tools/n64/constants.mjs";
+import { createApp, makeFakeIdb } from "./harness.mjs";
 
 const be32 = v => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
 const be16 = v => [(v >> 8) & 255, v & 255];
@@ -552,6 +553,17 @@ test("the SDK sequence file in RAM ('S1', absolute ROM offsets) with the song pa
   const out = rareSequenceOfSet(set);
   assert.equal(out.id, 2);
   assert.deepEqual(out.res.notes.map(n => n.midi), [62]);
+  // songs the rip trimmed still make the table; a song missing from ROM is the one in memory of its size; a jingle's
+  // two minutes of written silence are not its length (Killer Instinct Gold)
+  const trimmed = new SparseImage(), long = songs.map((sg, i) => i === 2 ? cseq([[...tempo(500000), ...note(0, 0, 62, 100, 48), ...varlen(96 * 240), 0xFF, 0x2F]]) : sg);
+  at = base; const e2 = [];
+  long.forEach((sg, i) => { if (i !== 3) { trimmed.write(at, sg.subarray(0, 4)); trimmed.write(at + 8, sg.subarray(8)); } e2.push(...be32(at), ...be32(sg.length)); at += sg.length + 4; });
+  const inRam = new Uint8Array(long[3].length + 3 & ~3); inRam.set(long[3]);
+  const st2 = state({bytes: {0x5000: Uint8Array.from([...header, ...e2, 0, 0, 0, 0]), 0x9000: inRam}});
+  const pick = n => { st2.write(0x70, Uint8Array.from(le32(n ?? 1))); return rareSequenceOfSet({rom: trimmed, state: st2, tags: {}, top: {state: n == null ? [] : [{offset: 0x70, bytes: Uint8Array.from(le32(n))}]}}); };
+  assert.deepEqual([0, 1, 2, 3, null].map(n => pick(n).res.notes[0].midi), [60, 61, 62, 63, 61]);
+  assert.deepEqual([pick(0).res.readRev, out.res.readRev], [1, undefined], "an older reader read only the trimmed set wrong");
+  assert.ok(pick(2).res.seconds < 2, "the music's length: " + pick(2).res.seconds);
   // a mini that sets nothing: the manifest names the register, read from the lib's own state
   st.write(0x70, Uint8Array.from(le32(3)));
   assert.equal(rareSequenceOfSet({rom, state: st, top: {state: []}}, {game: {seqId: {kind: "reg", reg: 4}}}).id, 3);
@@ -670,4 +682,126 @@ test("createN64Stream (Rare's driver, the effect on; stereo and mono): chunks co
   const one = {sections: 1, length: 4096, delays: [{input: 0, output: 2205, fbcoef: 0, ffcoef: 0, gain: 0x7FFF, chorusRate: 0, chorusDepth: 0, lpfilter: 0}]};
   await assertStreamMatchesWhole(res, {set, banks: [0], sampleRate: 22050, fx: one}, 22050 * 9 + 5);
   await assertStreamMatchesWhole(res, {set, banks: [0], sampleRate: 22050, fx: one, stereo: false}, 22050 * 9 + 5);
+});
+
+// ---- a driver with one row per song (Mario Party 2 and 3, #3675; made-up songs) ------------------------------
+// The driver struct {players*, rows*, bank sets*}, 16-byte rows {player, volume, bank, bank set, x, ROM, size}, a
+// 20-bank B1 file of which the rip holds only the played banks, and one song still lying in a player's buffer —
+// the song every file came in as before.
+function rowSet() {
+  const K = a => (0x80000000 | a) >>> 0, one = (key, prog) => cseq([[...tempo(500000), 0, 0xC0, prog, ...note(0, 0, key, 100, 48), ...END]]);
+  const pad4 = b => { const o = new Uint8Array(b.length + 3 & ~3); o.set(b); return o; };
+  const songs = [one(60, 0), one(62, 0), one(64, 0), one(65, 0), one(67, 0)], rom = squareRom(), words = {};
+  const put = (a, ...vals) => vals.forEach((v, i) => { words[a + i * 4] = v >>> 0; });
+  // the banks: the test bank's instrument under two bank headers, bank 3 (22050 Hz) and bank 17 (16000 Hz)
+  const inst = bankState(), w = rdramOf(inst).ram;
+  for (const r of w.runs()) for (let q = r.offset; q < r.offset + r.length; q += 4) if (q >= 0x3100) words[q] = w.u32(q);
+  put(0x5000, 0x42310000 | 20); for (let i = 0; i < 20; i++) put(0x5004 + 4 * i, K(0x5100 + 0x40 * i));
+  put(0x5100 + 0x40 * 3, (1 << 16) | 0x100, 22050, 0, K(0x3100)); put(0x5100 + 0x40 * 17, (1 << 16) | 0x100, 16000, 0, K(0x3100));
+  // the rows: song 0 twice (as the games repeat their empty song), song 3 not in the ROM pages, song 5 on a bank the rip lacks
+  const rows = [[0, 127, 3], [1, 127, 17], [2, 64, 3], [3, 127, 3], [0, 127, 3], [4, 127, 9]];
+  const at = [0x100000, 0x100200, 0x100400, 0x100600, 0x100800];
+  songs.forEach((sg, i) => { if (i !== 3) rom.write(at[i], sg); });
+  rows.forEach(([k, vol, bank], i) => put(0x7000 + 16 * i, (vol << 16) | (bank << 8), 0x07000000, at[k], songs[k].length));
+  put(0x7000 + 16 * rows.length, 0x900000, 0x1000, 0x901000, 0x2000); // the bank sets, right after the rows
+  put(0x6000, K(0x6100), K(0x7000), K(0x7000 + 16 * rows.length));
+  put(0x6100, K(0x6200), K(0x20000), K(0x5000)); put(0x6100 + 0x18, (3 << 16) | 3); // player 0: song 3 is in its buffer
+  const st = state({words, bytes: {0x20000: pad4(songs[3])}});
+  const libState = st.ranges.map(r => ({offset: r.offset, bytes: r.bytes}));
+  const mini = a0 => { // a file of the set: its one register over the library's state (which starts song 1)
+    const s2 = new SparseImage(); for (const r of libState) s2.write(r.offset, r.bytes);
+    s2.write(0x70, Uint8Array.from(le32(1)));
+    const own = a0 == null ? [] : [{offset: 0x70, bytes: Uint8Array.from(le32(a0))}];
+    for (const c of own) s2.write(c.offset, c.bytes);
+    return {rom, state: s2, tags: {}, top: {state: own, rom: []}, libs: [{state: libState}], libBytes: []};
+  };
+  // the same set as files: the library with everything (a0 = 1), one small file per song
+  const sr64 = chunks => cat([0x53, 0x52, 0x36, 0x34], ...chunks.map(c => cat(le32(c.bytes.length), le32(c.offset), c.bytes)), le32(0));
+  const usf = (r, s2, tags) => { const res = cat(r ? sr64(r) : le32(0), sr64(s2)); return cat([0x50, 0x53, 0x46, 0x21], le32(res.length), le32(0), le32(0), res, new TextEncoder().encode("[TAG]" + Object.entries(tags).map(([k, v]) => k + "=" + v + "\n").join(""))); };
+  const swap = b => { const o = new Uint8Array(b.length + 3 & ~3); for (let i = 0; i < o.length; i++) o[i] = b[i ^ 3] ?? 0; return o; };
+  const lib = usf(rom.ranges.map(r => ({offset: r.offset, bytes: swap(r.bytes)})), [...libState, {offset: 0x70, bytes: Uint8Array.from(le32(1))}], {});
+  const file = (a0, title) => usf(null, [{offset: 0x70, bytes: Uint8Array.from(le32(a0))}], {_lib: "made-up.usflib", title, length: "0:10"});
+  return {mini, words, st, lib, file};
+}
+test("song rows: each file's a0 picks its row — song, bank and volume from the row, the library's own number when the file sets none, a song held only in the player's buffer", () => {
+  const {mini, st} = rowSet(), t = findSongRows(rdramOf(st).ram);
+  assert.deepEqual([t.at, t.count, t.bankFile, [...t.buffers]], [0x7000, 6, 0x5000, [[3, 0x20000]]]);
+  assert.deepEqual(banksOfFile(rdramOf(st).ram, 0x5000).map(b => [b.index, b.sampleRate]), [[3, 22050], [17, 16000]]);
+  const got = a0 => { const x = sequenceOfSet(mini(a0)); return [x.id, x.res.notes.map(n => n.midi).join(), findRareBanks(rdramOf(st).ram)[x.seq.banks[0]].sampleRate, x.res.songVolume]; };
+  assert.deepEqual([0, 1, 2, 3].map(got), [[0, "60", 22050, 1], [1, "62", 16000, 1], [2, "64", 22050, 64 / 127], [3, "65", 22050, 1]]);
+  assert.equal(got(null)[0], 1, "a file that sets nothing plays the library's own number");
+  assert.throws(() => sequenceOfSet(mini(5)), /instruments \(bank 9\) are not in the file/);
+  assert.throws(() => sequenceOfSet(mini(40)), /past the game's table/);
+});
+test("song rows: the row's volume is in the render", async () => {
+  const {mini} = rowSet();
+  const peak = async a0 => { const set = mini(a0), x = sequenceOfSet(set), o = await renderN64(x.res, {set, banks: x.seq.banks, sampleRate: 22050}); return Math.max(...Object.values(o).filter(t => t && t.l).flatMap(t => [...t.l].map(Math.abs))); };
+  const full = await peak(0), half = await peak(2);
+  assert.ok(full > 0.1 && Math.abs(half / full - 64 / 127) < 0.02, full + " " + half);
+});
+test("no table found and the file only sets a number: refused in plain words, never the library's song under every name", () => {
+  const {mini} = rowSet();
+  const lost = (a0, more = []) => { const m = mini(a0); m.state.write(PJ64_RDRAM + 0x6000, new Uint8Array(12)); m.libs[0].state = m.state.ranges.map(r => ({offset: r.offset, bytes: r.bytes})); m.top.state.push(...more); return m; };
+  for (const n of [0, 1, 2]) assert.throws(() => sequenceOfSet(lost(n)), /picks its songs in a way the app cannot read yet/);
+  // a file that sets nothing: refused when the library is parked at a call that takes the number (move s4, a0), read when the
+  // code there has no use for it (lui a0)
+  const parked = code => { const m = lost(null); m.state.write(0x4C, Uint8Array.from(le32(0x80008000))); m.state.write(PJ64_RDRAM + 0x8000, Uint8Array.from(le32(code))); return m; };
+  assert.throws(() => sequenceOfSet(parked(0x0080A021)), /picks its songs in a way/);
+  assert.deepEqual(sequenceOfSet(parked(0x3C048013)).res.notes.map(n => n.midi), [65]);
+  // a file that brings its own song reads as before
+  assert.deepEqual(sequenceOfSet(lost(2, [{offset: PJ64_RDRAM + 0x20044, bytes: new Uint8Array(4)}])).res.notes.map(n => n.midi), [65]);
+});
+test("SparseImage: a chunk after the last is appended, an overlapping one still wins over what it covers", () => {
+  const im = new SparseImage();
+  im.write(0, Uint8Array.from([1, 2, 3, 4])); im.write(4, Uint8Array.from([5, 6])); im.write(10, Uint8Array.from([9])); im.write(3, Uint8Array.from([7, 7])); im.write(8, Uint8Array.from([8]));
+  assert.deepEqual([...im.read(0, 11)], [1, 2, 3, 7, 7, 6, 0, 0, 8, 0, 9]);
+  assert.deepEqual(im.runs(), [{offset: 0, length: 6}, {offset: 8, length: 1}, {offset: 10, length: 1}]);
+});
+
+// Albums already on a device (#3675): stored as the old reader stored them — every song the one left in memory — with
+// a title he typed, his own note, a favorite's key. The launch's pass reads them again from the files kept on the device.
+test("songs an older reader read wrong are read again by themselves: new notes, length and loop; title, place, his notes and marks stay; once; another N64 album is only marked", async () => {
+  const {lib, file} = rowSet(), app = await createApp({edition: "player", idb: makeFakeIdb()});
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout;
+  const mods = await Promise.all(["n64/usf", "n64/ead-usf", "n64/seq-libultra", "n64/notes", "n64/capture", "n64/vadpcm", "n64/bank", "n64/render", "n64/rare", "sounding", "note-preview"].map(f => import("../tools/" + f + ".mjs")));
+  app.context.__M = Object.assign({}, ...mods); app.context.__lib = lib;
+  app.context.__files = {"first-song": file(0, "First"), "second-song": file(1, "Second"), "held-song": file(3, "Held")};
+  app.run("chipModules.cache = Object.assign(chipModules.cache || {}, {usf: __M}); S.capWorkerOff = true");
+  const dir = "albums/n64/made-up-party/", at = b => JSON.stringify(dir + b + ".mid");
+  await app.run(`(async () => {
+    await kvOpen();
+    const cap = await CHIPS.usf.capture(__M, await CHIPS.usf.parseAsync(__M)(__files["held-song"], "x.miniusf"), 0, null, {libs: {"made-up.usflib": {name: "made-up.usflib", bytes: __lib}}});
+    const parsed = parseMidi(cap.bytes.buffer, {trust: true}), wrong = impDraftTracks(parsed);
+    let i = 0;
+    for (const b of Object.keys(__files)) {
+      const k = "${dir}" + b + ".mid";
+      draftWrite(k, {savedStamp: 0, dirty: true, title: "His " + b, order: ++i, composerUser: "Him", effectUser: "song", effect: {v: 1, isEffect: true}, capture: true, notesRev: 1, ppq: parsed.ppq, timesig: [4, 4], tempos: parsed.tempos, tracks: wrong});
+      songLS.setItem("ff1roll-notes-" + k, JSON.stringify([{b1: 9, q1: 1, b2: null, q2: null, text: "loop: 5.1"}, {b1: 1, q1: 2, b2: null, q2: null, text: "his note"}]));
+      songLS.setItem(loudCacheSlot(k), JSON.stringify({lufs: -9, peak: 1}));
+      await idbNsfPut("made-up-party", null, {[b]: {n: 1, secs: 74.5, bytes: __files[b]}}, "usf", {"made-up.usflib": __lib});
+    }
+    draftWrite("albums/n64/other/a.mid", {title: "Other", capture: true, ppq: 96, timesig: [4, 4], tempos: parsed.tempos, tracks: wrong});
+    draftWrite("albums/snes/other/b.mid", {title: "Snes", capture: true, ppq: 96, timesig: [4, 4], tempos: parsed.tempos, tracks: wrong});
+    await idbNsfPut("other", null, {a: {n: 1, secs: 5, bytes: __files["first-song"]}}, "usf", {"made-up.usflib": __lib});
+  })()`);
+  const read = async b => JSON.parse(await app.run(`(async () => { const d = await draftRead(${at(b)}), r = await idbNsfGet("made-up-party"); return JSON.stringify({p: d.tracks.flatMap(t => t.notes.map(n => n.p)), title: d.title, order: d.order, composer: d.composerUser, mine: d.effectUser, effect: d.effect, rev: d.readRev, anns: JSON.parse(songLS.getItem("ff1roll-notes-" + ${at(b)}) || "[]").map(a => a.text), secs: r.tracks["${b}"].secs, kept: !!r.tracks["${b}"].bytes, loud: loudCacheGet(${at(b)})}); })()`));
+  const before = await Promise.all(["first-song", "second-song", "held-song"].map(read));
+  assert.equal(new Set(before.map(x => x.p.join())).size, 1, "as the old reader left them: one song three times");
+  // "other": an album whose reader never changed (readRev absent)
+  app.run(`globalThis.__seq = __M.sequenceOfSet; const other = new Set(); __M.sequenceOfSet = set => { const x = __seq(set); if (globalThis.__plain) delete x.res.readRev; return x; }; globalThis.__plain = false`);
+  app.run(`globalThis.__get = idbNsfGet; idbNsfGet = async slug => { __plain = slug === "other"; return __get(slug); }`);
+  assert.equal(await app.run("impReaderBackfill()"), 3);
+  const after = await Promise.all(["first-song", "second-song", "held-song"].map(read));
+  assert.equal(new Set(after.map(x => x.p.join())).size, 3, "three songs: " + JSON.stringify(after.map(x => x.p)));
+  after.forEach((x, i) => {
+    assert.deepEqual([x.title, x.order, x.composer, x.mine, x.kept, x.rev], [before[i].title, i + 1, "Him", "song", true, 1]);
+    assert.deepEqual(x.anns, ["his note"], "the old song's loop note goes (these do not loop), his own stays");
+    assert.ok(x.secs < 5, "the length is the song's own: " + x.secs);
+    assert.equal(x.loud, null); assert.equal(x.effect, undefined, "asked again by impEffectsBackfill");
+  });
+  const other = JSON.parse(await app.run(`(async () => JSON.stringify(await draftRead("albums/n64/other/a.mid")))()`));
+  assert.deepEqual([other.readRev, other.tracks.length > 0, other.title], [1, true, "Other"], "only marked");
+  assert.equal(app.run(`JSON.parse(songLS.getItem("ff1roll-draft-albums/snes/other/b.mid")).readRev`), undefined, "no other system is looked at");
+  app.run("__M.sequenceOfSet = () => { throw new Error('read again'); }; idbNsfGet = async () => { throw new Error('opened again'); }");
+  assert.equal(await app.run("impReaderBackfill()"), 0, "once");
 });
