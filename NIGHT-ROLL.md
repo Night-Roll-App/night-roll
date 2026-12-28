@@ -10364,6 +10364,35 @@ FF7 "You Can Hear the Cry of the Planet" when the rip file is on disk
 (`PS1_RIPS=<dir>` or /tmp/recap/rips/ps1): 879 links, bends, CC91, programs,
 no note moved.
 
+## Game Boy: what the driver hears back, its own speed, drums at the console's level (2026-12-28, #3699)
+
+Next to game-music-emu (`tools/library-test.mjs exact`), over a library of Game Boy files. The register writes of
+both players were compared song by song: that finds a fault of the reader, the sound comparison one of the renderer.
+
+- **An instrument never started, or the song hung.** NR52 always read "every channel plays". A driver that asks first
+  never triggered its wave channel (or its noise); one that waits for a channel to end never came back, and the import
+  left the song out as silent. `createGbChipState` (tools/gbs/gbs.mjs) keeps the real state: trigger, DAC, length
+  counters, pulse 1's sweep overflow, power; the other registers read back with the hardware's OR-masks.
+  tests/gbs-chip.test.mjs drives it and the renderer with one random log: the same bits at every sequencer tick.
+- **Wrong speed.** TMA was write-and-forget. Some drivers write it for every song; the next PLAY calls now come at the
+  rate it says. The log's `frame` is a unit of time (the song's own period, found by trying its first call), no longer
+  a call: `run.frameSec`, and `gbsFrames(run, secs)`, not the file's header, say how long a frame is.
+- **A call longer than its turn** (INIT over a frame, samples played by the processor) delays the next one; the writes
+  of the two no longer interleave, and only one missed call is kept.
+- **Another drum kit, or silence:** a driver may name a page of the whole cartridge in a file that holds three. The page
+  number is cut to the address lines the file needs (`pageMask`), it was a remainder.
+- **Drums 11 to 15 dB too loud, high wave notes at a wrong pitch.** The renderer read one step of a channel a sample;
+  the noise register makes twelve. Every channel now gives the average over the sample.
+- **A thump with soft drums.** The chip's DAC rests at -1 on and 0 off, so switching it, NR51 or NR50 around a silent
+  channel stepped. Zero is zero now. This leaves the console's circuit: its own small pops are not played.
+- **The wave memory** starts with a table (BOOT_WAVE), as other players have it, and takes writes while the power is off.
+- **What still differs from game-music-emu, on purpose:** a drum's envelope moves the middle of the wave (the console's
+  runs from 0 up, theirs is centred), a push under 30 Hz that the comparison counts as level.
+- **Songs already on a device:** `impReaderBackfill` takes Game Boy albums too. `gbsReadsAgain` runs a song and says
+  whether the old reader heard anything else (`run.differs`); those are captured again in the capture worker, one a turn,
+  the others marked (`readRev`). Titles, order, marks, composer and annotations stay; every Game Boy song's measured
+  loudness is forgotten. A song the old import left out as silent is not in the album's list: import the file again.
+
 ## Game Boy capture v2 — envelopes, pan, wave programs, sweep and slide bends, glide links, duty (2026-10-07)
 
 docs/plans/2026-10-07-capture-audit-2-and-glide.md §1 "Game Boy" and §3.2,
