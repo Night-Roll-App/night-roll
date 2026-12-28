@@ -22,6 +22,7 @@ import { chipModules } from "../audio/chip.js";
 import { CHIPS } from "../audio/chip.js";
 import { captureTrackCore, psfInflater } from "../audio/capcore.js";
 import { capWorkerCapture, capWorkerStop } from "./capwork.js";
+import { impCheckAdd, impCheckStale, impCheckSay } from "./import-check.js";
 import { logErrImpl as logErr } from "../ui/chrome.js";
 import { askCopyText } from "../ui/sheets.js";
 import { draftStoreKey, storageReportLine } from "../platform/storage.js";
@@ -803,10 +804,10 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     // the session (never the repo — *.nsf is gitignored ROM music).
     // A one-file album's bytes go in with the session's first track only: idbNsfPutNow keeps the record's bytes
     // when handed none, and re-sending the whole file with every track was a full copy of it each time.
-    const first = sess.bytesStored !== slug;
-    if (row.vault) idbNsfPut(slug, null, {[base]: {n: slot, secs: cap.secs, vault: row.vault, bytes: row.bytes}}, sess.chip); // a non-first file's track: its file rides in its entry, the album's record bytes stay the first file's
-    else if (sess.bytes) { sess.bytesStored = slug; idbNsfPut(slug, first ? sess.bytes : null, {[base]: {n: slot, secs: cap.secs}}, sess.chip); }
-    else if (row.bytes && CHIPS[sess.chip || "nsf"].keepBytes) idbNsfPut(slug, null, {[base]: {n: 1, secs: cap.secs, bytes: row.bytes}}, sess.chip); // a per-file set with a renderer: the track's own file rides in its entry (64 KB an .spc)
+    const first = sess.bytesStored !== slug, len = (((sess.trackList || []).find(e => e.n === n)) || {}).len, said = len ? {stated: len} : {}; // stated: how long the file says it is (import-check.js: a song cut short)
+    if (row.vault) idbNsfPut(slug, null, {[base]: {n: slot, secs: cap.secs, ...said, vault: row.vault, bytes: row.bytes}}, sess.chip); // a non-first file's track: its file rides in its entry, the album's record bytes stay the first file's
+    else if (sess.bytes) { sess.bytesStored = slug; idbNsfPut(slug, first ? sess.bytes : null, {[base]: {n: slot, secs: cap.secs, ...said}}, sess.chip); }
+    else if (row.bytes && CHIPS[sess.chip || "nsf"].keepBytes) idbNsfPut(slug, null, {[base]: {n: 1, secs: cap.secs, ...said, bytes: row.bytes}}, sess.chip); // a per-file set with a renderer: the track's own file rides in its entry (64 KB an .spc)
     if (sess.libs && Object.keys(sess.libs).length && sess.libsStored !== slug) { // the set's shared library, once: chip audio after a reload needs it too
       const libs = {}; for (const [k, f] of Object.entries(sess.libs)) libs[k] = f.bytes;
       sess.libsStored = slug;
@@ -1756,6 +1757,7 @@ export async function impQueueRun(albums, openAlbum, resume, feed) {
       const key = Object.values((S.nsfSess && S.nsfSess.rows) || {}).map(r => r && r.key).find(Boolean);
       if (!q.cloudSaid) { q.cloudSaid = true; cloudImported(q.cloud, true, key ? folderOf(key) : "", q.batch); }
     } else if (a.st === "done") cloudAfterImport(S.nsfSess, a); // Settings › iCloud on: the files that made this game go up (player/cloud.js)
+    if (a.st === "done") impCheckAdd(impCloudFolder(job)); // tested once the import is over and nothing plays (./import-check.js)
     if (a.st === "done" && !a.bad.length && !a.keptOld && a.src && a.src.zipKey) impZipRemember(a.src.zipKey, impDirFor(job.chip) + (job.slug || ""), a.src.part != null ? a.src.part : a.label, q.albums.filter(b => b.src && b.src.zipKey === a.src.zipKey).length);
     if (q.id) { impSrcEnd(q.id, i, a); impProgFinish(q.id, i, a); }
     impQueuePaint();
@@ -2174,7 +2176,7 @@ export function impPlainGame(a) {
 const mkEl = (tag, cls) => { const el = document.createElement(tag); el.className = cls; return el; };
 export function impPlayerLine(a, gi) { // one game's card: its header (a button: a tap opens or folds its songs, with its own bar), a playlist that leaves songs out (importPlaylistNote), a failure of the game itself, its songs' window
   const row = mkEl("div", "ipg"), head = mkEl("button", "ipgh"), name = mkEl("span", "ipgn"), count = mkEl("span", "ipgc"), mark = mkEl("span", "ipgm");
-  const bar = mkEl("div", "impbar ipgbar"), note = mkEl("div", "ipgnote"), err = mkEl("div", "ipgerr"), songs = mkEl("div", "ipgsongs");
+  const bar = mkEl("div", "impbar ipgbar"), note = mkEl("div", "ipgnote"), err = mkEl("div", "ipgerr"), wrong = mkEl("div", "ipgwrong"), songs = mkEl("div", "ipgsongs");
   note.textContent = a.note || "";
   note.style.display = a.note ? "" : "none";
   head.type = "button";
@@ -2183,12 +2185,13 @@ export function impPlayerLine(a, gi) { // one game's card: its header (a button:
   mark.setAttribute("aria-hidden", "true");
   bar.setAttribute("aria-hidden", "true");
   err.style.display = "none";
+  wrong.style.display = "none";
   head.append(name, count, mark, bar);
-  row.append(head, note, err, songs);
+  row.append(head, note, err, wrong, songs);
   const n = a.titles ? a.titles.length : a.count || 0;
   const rows = Array.from({length: n}, (_, i) => impPlayerSong({label: (a.titles && a.titles[i]) || "Song " + (i + 1)}));
   for (const r of rows) songs.appendChild(r.row);
-  a.ui = {row, head, name, count, mark, bar, err, songs, rows: n ? rows : null, named: false, painted: null, w: -1};
+  a.ui = {row, head, name, count, mark, bar, err, wrong, songs, rows: n ? rows : null, named: false, painted: null, w: -1};
   return row;
 }
 // open: the game being imported; folded: every other one. A tap holds his choice until the game's state changes
@@ -2246,6 +2249,10 @@ export function impPlayerAlbum(a) {
     const none = {st: a.st === "skipped" || a.st === "cancelled" ? "cancelled" : a.st === "done" || a.st === "already" ? "done" : ""}; // a game that never opened: its songs wait, or were not imported; done = in before the app closed (impQueueRun's resume)
     u.rows.forEach((r, i) => impPlayerSongPaint(r, a.job ? items[i] : none));
   }
+  const wrong = a.st === "done" && S.impQueue && S.impQueue.done ? impCheckSay(impCloudFolder(a.job)) : ""; // what the test of it found (./import-check.js); a good album: nothing
+  impPut(u.wrong, wrong); impShow(u.wrong, !!wrong);
+  if (wrong) impPut(u.mark, "⚠");
+  if (!!wrong !== (u.row.dataset.wrong === "1")) u.row.dataset.wrong = wrong ? "1" : "";
   const gerr = a.st === "failed" ? impPlainGame(a) : "";
   impPut(u.err, gerr);
   impShow(u.err, !!gerr);
@@ -2672,7 +2679,7 @@ export async function impReaderBackfill() {
   let to = IMP_READ_REV; // the revision this album's songs end at
   const due = d => !!d && !!d.capture && !(d.readRev >= to);
   const busy = () => impRunning() || !!jobsFind("capture", null, true);
-  const quietOff = k => { songLS.removeItem(loudCacheSlot(k)); songLS.removeItem(loudCacheSlotOld(k)); };
+  const quietOff = k => { songLS.removeItem(loudCacheSlot(k)); songLS.removeItem(loudCacheSlotOld(k)); impCheckStale(folderOf(k)); };
   const mark = k => { const d = stubOf(k); if (due(d)) songLS.setItem(draftStoreKey(k), JSON.stringify({...d, readRev: to})); };
   const dirs = {};
   const homes = Object.keys(IMP_READ_AGAIN).map(c => "albums/" + CONSOLE_OF[c] + "/").concat("albums/imports/");

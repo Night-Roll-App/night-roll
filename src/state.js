@@ -443,6 +443,7 @@ export const S = {
   impResumeCheck: false, // capture.js impResumeBoot: true from boot until it has looked for a kept import to carry on (the Library's ⚠ note waits)
   impHeld: null, // capture.js impResumeHold: a kept pick whose game the page died in while reading it — {id, label, batch, retry}; the Library offers Retry / OK
   impListTries: 0, // capture.js impResumeBoot: listings of a kept folder pick that ended in a death (rides in the record keep() writes)
+  impCheck: {booted: false, run: null, dir: null, rows: null, said: null, at: 0, of: 0, quietAt: null, look: 0}, // import/import-check.js: the test of the albums that came in; run: the one under way, rows: its songs as measured so far, said: {dir, text} the line of a test he asked for
   capWorker: null, // src/import/capwork.js: the capture worker of the running capture job ({w, sess, kind, opened, pending, lastMsg})
   capWorkerOff: false, // capwork.js: this page cannot start one (no module workers): every capture runs inline
   capWorkerLoadFails: 0, // capwork.js: worker loads that failed in a row; two latch capWorkerOff

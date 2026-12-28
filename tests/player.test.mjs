@@ -381,7 +381,7 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   const row = n => `(() => { ${walk} return find(document.getElementById("playerbody"), "psrow")[${n}]; })()`;
   app.run(`${row(0)}.children[1].click()`); // the … of Sky Quest
   assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), true);
-  assert.deepEqual(menu(), ["Play", "Shuffle", "Open in Night Roll…", "Composer…", "# Song order", "Game order✓ [true]", "A–Z [false]", "# Cover", "Choose a cover…", "Mark sound effects…", "Remove from this iPhone…"]);
+  assert.deepEqual(menu(), ["Play", "Shuffle", "Open in Night Roll…", "Composer…", "Test this album", "# Song order", "Game order✓ [true]", "A–Z [false]", "# Cover", "Choose a cover…", "Mark sound effects…", "Remove from this iPhone…"]);
   assert.equal(app.run('document.getElementById("playermenulabel").textContent'), "More for Sky Quest");
   app.run('playerMenuClose()');
   // the starters (not imported, no game order): Play, Shuffle and Open in Night Roll only
@@ -450,7 +450,7 @@ test("Library … list (retro-ui plan step 2): Play, Shuffle, Song order with a 
   assert.equal(app.run("S.albumOrderPref"), "az");
   assert.equal(app.run('document.getElementById("playermenu").classList.contains("on")'), false, "a choice closes the list");
   app.run(`${row(0)}.children[1].click()`);
-  assert.deepEqual(menu().slice(5, 7), ["Game order [false]", "A–Z✓ [true]"]);
+  assert.deepEqual(menu().slice(6, 8), ["Game order [false]", "A–Z✓ [true]"]);
   app.run('setAlbumOrderPref("game"); playerMenuClose()');
   // Remove: an appConfirm first; Keep leaves the game, Remove takes it
   app.run("S.asks = []; appConfirm = (...a) => new Promise(res => S.asks.push({a, res}))");

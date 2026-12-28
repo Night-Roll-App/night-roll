@@ -4,8 +4,8 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, rename
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { albumFaults, songFaults, exactFaults, CHECKABLE, LIMITS } from "./library-check.mjs";
-import { OUT, CONSOLE, engineOf, zipsOf, zipFiles, openApp, spread } from "./library-test.mjs";
+import { albumFaults, songFaults, exactFaults, spread, CHECKABLE, LIMITS } from "../src/import/song-check.js";
+import { OUT, CONSOLE, engineOf, zipsOf, zipFiles, openApp } from "./library-test.mjs";
 import { REFS, matchSong, reasonsOf } from "./import-audit.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

@@ -1,11 +1,11 @@
-// tools/library-check.mjs — the quick check of a song and of an album, with no emulator beside it: what is measured
-// (songFacts) and what is called a fault (songFaults, albumFaults). Pure: arrays in, plain objects out, so the tests
-// drive every kind of fault with made-up songs. tools/library-test.mjs runs it over a folder of albums.
+// src/import/song-check.js — the check of a song and of an album, with no emulator beside it: what is measured
+// (songFacts) and what is called a fault (songFaults, albumFaults, sureFault). Pure: arrays in, plain objects out, no page
+// and no Node in it. Two users: tools/library-test.mjs over a folder of albums, and the app after an import
+// (./import-check.js on the page, tools/check-worker.mjs off it).
 //
 // Facts are stored per song; every threshold lives in LIMITS and is applied when the report is made, so a threshold
 // changes without measuring one song again. Facts only: never a key, a chord or a meter.
-import { createHash } from "node:crypto";
-import { measureLoudness, songGainDb, LOUD_TARGET } from "../src/audio/loudness.js";
+import { measureLoudness, songGainDb, LOUD_TARGET } from "../audio/loudness.js";
 
 export const FRAME = 0.2;       // seconds per level frame
 export const SILENT_DB = -65;   // a frame of the mix (or a voice) under this is silence
@@ -37,7 +37,28 @@ export const LIMITS = {
 
 const db = x => x > 1e-9 ? 20 * Math.log10(x) : -180;
 const median = xs => { if (!xs.length) return null; const s = Float64Array.from(xs).sort(); return s[s.length >> 1]; };
-const sha = x => createHash("sha1").update(x).digest("hex").slice(0, 16);
+// SHA-1 of an ASCII string, its first 16 hex digits. In plain code: crypto.subtle answers later, and not at all on a page
+// without https; SHA-1 because the results tools/library-test.mjs keeps are named with it.
+export function shortSha(str) {
+  const len = str.length, w = new Uint32Array(((len + 8 >> 6) + 1) * 16), x = new Uint32Array(80), rol = (v, n) => v << n | v >>> 32 - n;
+  for (let i = 0; i < len; i++) w[i >> 2] |= str.charCodeAt(i) << 24 - 8 * (i & 3);
+  w[len >> 2] |= 0x80 << 24 - 8 * (len & 3); w[w.length - 2] = Math.floor(len / 0x20000000); w[w.length - 1] = len << 3;
+  let h = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+  for (let at = 0; at < w.length; at += 16) {
+    let [a, b, c, d, e] = h;
+    for (let i = 0; i < 80; i++) {
+      x[i] = i < 16 ? w[at + i] : rol(x[i - 3] ^ x[i - 8] ^ x[i - 14] ^ x[i - 16], 1);
+      const t = (rol(a, 5) + e + x[i] + (i < 20 ? (b & c | ~b & d) + 0x5A827999 : i < 40 ? (b ^ c ^ d) + 0x6ED9EBA1 : i < 60 ? (b & c | b & d | c & d) + 0x8F1BBCDC : (b ^ c ^ d) + 0xCA62C1D6)) | 0;
+      e = d; d = c; c = rol(b, 30); b = a; a = t;
+    }
+    h = [h[0] + a | 0, h[1] + b | 0, h[2] + c | 0, h[3] + d | 0, h[4] + e | 0];
+  }
+  return h.map(v => (v >>> 0).toString(16).padStart(8, "0")).join("").slice(0, 16);
+}
+// a tick of a song {ppq, tempos: [{tick, sec, usq}]} in seconds at its own speed (midi/parse.js tickToSec answers at the speed he plays it)
+export function songSec(song, tick) { let k = song.tempos[0]; for (const t of song.tempos) if (t.tick <= tick) k = t; else break; return k.sec + (tick - k.tick) / song.ppq * k.usq / 1e6; }
+// what makes two songs the same tune: when each note starts and its pitch. notes: [{t (seconds), p}]
+export const tuneHash = notes => notes.length ? shortSha(notes.map(n => Math.round(n.t * 20) + ":" + n.p).sort().join(" ")) : "";
 
 function levels(x, rate) { // RMS per FRAME, dB
   const F = Math.round(FRAME * rate), n = Math.ceil(x.length / F), out = new Float64Array(n);
@@ -113,12 +134,12 @@ export function songFacts({mix, voices, notes, rate, flat = false}) {
     if (e < F && f > 0 && (e - f) * FRAME > rest.sec) rest = {sec: +((e - f) * FRAME).toFixed(1), at: +(f * FRAME).toFixed(1)};
     f = e;
   }
-  const vs = [...byName.values()], onsets = inside.map(n => Math.round(n.t * 20) + ":" + n.p).sort();
+  const vs = [...byName.values()];
   return {
     v: FACTS_VERSION, tested: +secs.toFixed(1), lufs: loud.lufs, peak: loud.peak, notes: inside.length,
     soundSec: +(sound * FRAME).toFixed(1), notelessSec: +(noteless * FRAME).toFixed(1), gap, rest,
     flat: flat ? +(vs.reduce((s, v) => s + v.flat, 0) / Math.max(1, mix.L.length)).toFixed(5) : 0,
-    jump: levelJump(m, vs), noteHash: onsets.length ? sha(onsets.join(" ")) : "", soundHash: sound ? sha(Array.from(m, x => Math.round(Math.max(-90, x))).join(" ")) : "",
+    jump: levelJump(m, vs), noteHash: tuneHash(inside), soundHash: sound ? shortSha(Array.from(m, x => Math.round(Math.max(-90, x))).join(" ")) : "",
     voices: vs.filter(v => v.notes || v.db.some(x => x > SILENT_DB)).map(v => {
       let noteF = 0, heard = 0, own = 0;
       for (let f = 0; f < F; f++) { const on = v.vel[f] > 0, s = v.db[f] > SILENT_DB; if (on) { noteF++; if (s) heard++; } if (s) own++; }
@@ -243,4 +264,45 @@ export function exactFaults(list, names, L = LIMITS) {
     if (named) low++; else unsure++;
   }
   return {n: rows.length, low, unsure, score: median(rows.map(r => r.score)), why: [...count].sort((a, b) => b[1] - a[1]).map(([id, songs]) => ({id, songs})), bad: low >= 2 && low >= 0.5 * rows.length};
+}
+
+// N songs spread over the album, the first and the last among them; 0 = all
+export function spread(n, count) {
+  if (!count || count >= n) return Array.from({length: n}, (_, i) => i);
+  return [...new Set(Array.from({length: count}, (_, i) => Math.round(i * (n - 1) / Math.max(1, count - 1))))];
+}
+
+// ---- what the app says by itself after an import: one fault of the album, or none. Sure faults only: over his library of
+// 400 albums "quiet", "gap", "mute-voice" and "few-notes" were mostly the music (a cave, a pause, a jingle), so they are
+// for the report of the tool, where a person listens. Quiet counts here when half of the album is.
+export const SURE = {
+  same: {all: true}, "no-tune": {all: true}, // of the album as a whole
+  synth: {songs: 1}, silent: {songs: 1}, // one song is enough: it was rendered, and the console's sound is not there
+  short: {songs: 2, share: 0.25},
+  quiet: {songs: 3, share: 0.5},
+};
+// rows as in albumFaults (untested ones pending: true) → {id, at: [row numbers], tested} or null. The heaviest comes first.
+export function sureFault(rows, L = LIMITS) {
+  const r = albumFaults({}, rows, L);
+  for (const [id, need] of Object.entries(SURE)) {
+    const at = rows.map((x, i) => i).filter(i => r.songs[i].some(f => f.id === id));
+    if (at.length && (need.all || (at.length >= need.songs && at.length >= (need.share || 0) * r.tested))) return {id, at, tested: r.tested};
+  }
+  return null;
+}
+// One plain sentence for it. names: the wrong songs' titles; tested: how many were tested; total: the album's songs.
+export function faultSentence(id, names, tested, total) {
+  const n = names.length, every = n >= tested, all = every && n >= total, list = n <= 3 ? names.map(x => "\u201c" + x + "\u201d") : [];
+  const who = (one, many) => all && total > 1 ? "Every song in this album " + one : every && total > 1 ? "The songs in this album " + many
+    : n === 1 ? list[0] + " " + one : list.length ? list.slice(0, -1).join(", ") + " and " + list[n - 1] + " " + many : n + " songs in this album " + many;
+  const it = all || every ? "this game" : n === 1 ? "that song" : "those songs";
+  switch (id) {
+    case "same": return (every ? "Every song in this album plays the same tune." : n + " of the " + total + " songs in this album play the same tune.") + " Retro can\u2019t read " + (every ? "this game" : "all of this game") + " yet.";
+    case "no-tune": return "The songs in this album are only one or two notes long. Retro may not read this game right yet.";
+    case "synth": return who("plays", "play") + " with plain beeps. Retro can\u2019t find the instruments of " + it + " yet.";
+    case "silent": return who("makes", "make") + " no sound. Retro can\u2019t play " + it + " yet.";
+    case "short": return who("stops", "stop") + " much too early. Retro can\u2019t read all of " + it + " yet.";
+    case "quiet": return who("is", "are") + " much too quiet. Retro can\u2019t play " + it + " at the right level yet.";
+  }
+  return "";
 }

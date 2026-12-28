@@ -100,7 +100,7 @@ const HELP_FRAGMENT = "help/help.html";
 // audio in the Worker). Only what the app's entry points reach, transitively —
 // the node-only scripts in the same folders (dumps, tests, bridges) stay home.
 // Keep in step with CHIPS[].files/shared in index.html and RUNNERS in chip-worker.
-const RUNTIME_ENTRIES = ["chip-worker.mjs", "capture-worker.mjs", // capture-worker: the import's capture off the page (src/import/capwork.js); worker-load.mjs comes with both
+const RUNTIME_ENTRIES = ["chip-worker.mjs", "check-worker.mjs", "capture-worker.mjs", // capture-worker: the import's capture off the page (src/import/capwork.js); worker-load.mjs comes with both
   "archive-worker.mjs", // the .7z/.rar/.rsn unpacker off the page (src/import/archive.js); its vendor/libarchive files ship with vendor/
   "nsf/nsf.mjs", "nsf/notes.mjs", "nsf/midi-write.mjs", "nsf/apu-render.mjs",
   "gbs/gbs.mjs", "gbs/notes.mjs", "gbs/apu-render.mjs",
