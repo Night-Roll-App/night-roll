@@ -566,7 +566,7 @@ setInterval(() => {
 initPlayerScrub();
 initPlayerKeys();
 playerLayout();
-setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {})
+setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) { impCheckBoot(); return; } impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {})
 const libRedraw = () => { if (libShown() && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
 kvOpen().then(libRedraw);
 initCovers1(kvOpen());

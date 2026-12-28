@@ -1,0 +1,13 @@
+{"name": "A note typed and not saved is kept, and its question goes away with Discard",
+ "song": "tune",
+ "steps": [
+   ["tap", "Footer: Notes menu > open"],
+   ["tap", "Footer: Notes menu > new"],
+   ["shows", "Annotation: text"],
+   ["hides", "Annotation: unsaved changes (Save, Discard) > save"],
+   ["type", "Annotation: text", "the tune starts here"],
+   ["tap", "Footer: Notes menu > open"],
+   ["tap", "Footer: Notes menu > new"],
+   ["shows", "Annotation: unsaved changes (Save, Discard) > save"],
+   ["tap", "Annotation: unsaved changes (Save, Discard) > discard"],
+   ["hides", "Annotation: unsaved changes (Save, Discard) > save"]]}

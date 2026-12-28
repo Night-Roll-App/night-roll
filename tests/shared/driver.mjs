@@ -35,6 +35,8 @@ export async function openApp(test, { songs, list, root = ROOT }) {
     app.run(`createComposition(${s.tempo}, ${num}, ${den}); renameLocalKeys(S.songKey, ${JSON.stringify(FOLDER + name + ".mid")});`);
     app.run(`S.song.tracks[0].notes.push(...${JSON.stringify(songNotes(s).map(n => ({ ...n, v: 80 })))}); saveDraft();`);
   }
+  // a test of the Annotation window has it docked beside the roll, as on a wide screen
+  if (test.steps.some(s => String(s[1]).startsWith("Annotation: "))) app.run(`window.innerWidth = 1000; S.wm = {right: {ids: ["noteeditor"], active: "noteeditor", w: 360, mode: "full"}}; document.getElementById("noteeditor").classList.add("on"); wmLayoutAll();`);
   await app.run(`openDraft(${JSON.stringify(FOLDER + names[0] + ".mid")})`); // as File > Open does it, so the whole song is framed on screen
   return new Player(app, val, html, list, songs);
 }
@@ -57,6 +59,7 @@ class Player {
   }
   shown(name) {
     const { id, el } = this.find(name);
+    if (this.boxesOf(id).some(b => (this.app.el(b).style.display ?? this.atRest(b)) === "none")) return false;
     if (this.menuRow(id)) return this.app.el("grouppop").classList.contains("on");
     const sheet = this.markup.get(id)?.screen, d = el.style.display;
     if (SHEETS.includes(sheet) && !this.app.el(sheet).classList.contains("on")) return false;
@@ -64,6 +67,13 @@ class Player {
     const tag = new RegExp(`<[^>]*\\sid="${id}"[^>]*>`).exec(this.html)?.[0] ?? "";
     return !/display\s*:\s*none/.test(tag) && !(this.list.startsHidden?.web ?? []).includes(id);
   }
+  boxesOf(id) { // the rows with an id around a control: one of them hidden hides it too
+    const html = this.html.replace(/<!--[\s\S]*?-->/g, ""), at = html.search(new RegExp(`\\sid="${id}"`)), open = [];
+    if (at < 0) return [];
+    for (const m of html.slice(0, html.lastIndexOf("<", at)).matchAll(/<(\/?)div\b((?:"[^"]*"|[^>"])*)>/g)) m[1] ? open.pop() : open.push(m[2]);
+    return open.filter(a => /class="row"/.test(a)).map(a => /\sid="([^"]+)"/.exec(a)?.[1]).filter(Boolean);
+  }
+  atRest(id) { return new RegExp(`\\sid="${id}"[^>]*style="[^"]*display\\s*:\\s*none`).test(this.html) ? "none" : ""; }
   reach(name) { // what a finger could touch: a stub answers a click even when a person could not make it
     if (!this.shown(name)) fail(`${name} is not on screen`);
     const c = this.find(name);
