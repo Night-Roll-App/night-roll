@@ -409,6 +409,7 @@ and fails if the menu ever grows past half the twelve-tool menu.
 | `open_song` | song, then? | quiet; ends the reply (§4) |
 | `undo` | steps?, redo? | edits |
 | `edit_notes` | op (**delete, quantize, velocity, split, join, divide, dedupe** batch 5; **transpose, move, copy, to_track** batch 6 — all done), from_bar, to_bar \| section, tracks, + op's own (transpose: semitones/octaves or scale_steps; move: bars/beats; copy: at_bar at_beat? to_track? semitones? octaves? labels?; to_track: to_track) | edits |
+| `change_notes` | function, amount?, from_bar?, to_bar? \| section?, tracks?, instead? | edits — **the iPad app only** (`ipadOnly: true`, 2026-12-28; nr docs/plans/2026-12-26-note-functions.md jobs 10 and 11): the ten functions of its Change notes panel. The web app never offers, runs or lists it; the entry is here because the iPad's action list is generated from this registry (`tools/dump-ask-actions.mjs`) |
 | `set_track` | track, mute?, solo?, hide?, volume?, pan?, voice?, color?, name?, octave? | edits — **done batch 7** (not conditionally quiet on M/S/H as this row once proposed: `quiet` is a per-ACTION registry flag, not per-call, so a mixed set_track call always goes back to the model, same as every other edit) |
 | `add_track` / `delete_track` | name, voice? / track | edits — **done batch 7** (compositions only — the same gate the ＋ chip / voice menu's ✕ Delete track use; `set_track` works on any editable song) |
 | `keep_that` | track? | edits — **done batch 7** |
