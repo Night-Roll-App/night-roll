@@ -1,0 +1,1 @@
+- Retro Player: Game Boy albums play every instrument. In some games the bass or the drums never started, a few played at the wrong speed, and drums were far louder than on the console. Albums already on your device are read again by themselves after the update; your titles, order and marks stay. Songs that were missing from an album come in when you import its file again.

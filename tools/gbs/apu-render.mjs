@@ -10,7 +10,7 @@
 // Per-channel buffers so the app's mute/solo gain nodes keep working; the
 // stereo mix is folded to mono per channel (NR51 routes, NR50 scales).
 import { microYield } from "../nsf/nsf.mjs";
-import { GB_CLOCK } from "./gbs.mjs";
+import { GB_CLOCK, BOOT_WAVE } from "./gbs.mjs";
 
 const DUTY = [
   [0, 0, 0, 0, 0, 0, 0, 1],
@@ -38,7 +38,7 @@ export function createGbApuRenderer({sampleRate = 44100, frameSec} = {}) {
     len: 0, lenEnable: false, env: mkEnv(),
     sweep: {pace: 0, dir: 0, shift: 0, timer: 0, shadow: 0, enabled: false},
   }));
-  const w = {dac: false, on: false, level: 0, period: 0, timer: 0, pos: 0, len: 0, lenEnable: false, ram: new Uint8Array(32)};
+  const w = {dac: false, on: false, level: 0, period: 0, timer: 0, pos: 0, len: 0, lenEnable: false, ram: Uint8Array.from(BOOT_WAVE)};
   const n = {dac: false, on: false, shift: 0, width: 0, div: 0, timer: 0, lfsr: 0, len: 0, lenEnable: false, env: mkEnv()};
   let power = false, nr50 = 0, nr51 = 0;
 
@@ -73,11 +73,11 @@ export function createGbApuRenderer({sampleRate = 44100, frameSec} = {}) {
     Object.assign(p[0].sweep, {pace: 0, dir: 0, shift: 0}); nr50 = 0; nr51 = 0;
   };
   const write = (addr, v) => {
+    if (addr >= 0xFF30 && addr <= 0xFF3F) { const i = (addr - 0xFF30) * 2; w.ram[i] = v >> 4; w.ram[i + 1] = v & 0xF; return; } // its memory has no power switch
     if (addr === 0xFF26) { const was = power; power = !!(v & 0x80); if (was && !power) powerOff(); return; }
     if (!power) return;
     if (addr === 0xFF24) { nr50 = v; return; }
     if (addr === 0xFF25) { nr51 = v; return; }
-    if (addr >= 0xFF30 && addr <= 0xFF3F) { const i = (addr - 0xFF30) * 2; w.ram[i] = v >> 4; w.ram[i + 1] = v & 0xF; return; }
     if (addr >= 0xFF10 && addr <= 0xFF19) { // pulses
       const ch = addr < 0xFF15 ? p[0] : p[1];
       switch (addr - (addr < 0xFF15 ? 0xFF10 : 0xFF15)) {
@@ -138,16 +138,18 @@ export function createGbApuRenderer({sampleRate = 44100, frameSec} = {}) {
   let pend = [], pi = 0, count = 0;
   const cmp = (a, b) => a.i - b.i || a.order - b.order;
 
-  // DAC: 0-15 -> -1..+1 while on, 0 when off. Panning folds to mono: both
-  // sides 1, one side ½, unrouted 0; NR50 scales by (L+1 + R+1)/16.
-  const dac = v => v / 7.5 - 1;
+  // DAC: 0-15 -> 0..2, and the output stage below takes the middle away. Zero is zero whatever is switched: the chip's
+  // DAC rests at -1 while on and at 0 while off, so a driver that switches it (or the panning, or NR50) around a soft
+  // drum made a thump ten times the drum's level, which no other player of these files has and which held the whole
+  // song's loudness down (LOUD_PEAK_CAP). Panning folds to mono: both sides 1, one side ½, unrouted 0; NR50 scales by
+  // (L+1 + R+1)/16.
+  const dac = v => v / 7.5;
   const gain = (bit) => {
     const l = (nr51 >> (bit + 4)) & 1, r = (nr51 >> bit) & 1;
     const lv = ((nr50 >> 4) & 7) + 1, rv = (nr50 & 7) + 1;
     return 0.25 * (l * lv + r * rv) / 16; // 0.25: four channels sum inside ±1
   };
-  // the console's output stage is AC-coupled: strip the DAC's DC step (a
-  // silent channel sits at -1 otherwise, and that pops on mute/solo)
+  // the console's output stage is AC-coupled: strip the DC of a channel that plays
   const hp = Math.exp(-2 * Math.PI * 20 / sampleRate);
   const fst = {};
   for (const name of GB_PARTS) fst[name] = {pi: 0, po: 0};
@@ -161,38 +163,45 @@ export function createGbApuRenderer({sampleRate = 44100, frameSec} = {}) {
       seqAcc += cps;
       while (seqAcc >= SEQ_CYCLES) { seqAcc -= SEQ_CYCLES; seqTick(); }
       const o = i + base;
+      // Every channel gives its average over the output sample, not the step it is on at the end of it. The noise
+      // register runs up to 524 kHz, twelve steps in a sample: one of them read alone gave the hiss of every fast drum
+      // at full level, 11 to 15 dB too loud; a high wave note folded down to a wrong pitch the same way.
       // pulses: duty step every (2048 - period) * 4 T-states
       for (let k = 0; k < 2; k++) {
         const ch = p[k];
         if (ch.dac && power) {
-          ch.timer -= cps;
-          while (ch.timer <= 0) { ch.timer += (2048 - ch.period) * 4; ch.pos = (ch.pos + 1) & 7; }
-          const v = ch.on ? DUTY[ch.duty][ch.pos] * ch.env.vol : 0;
-          out[k ? "pulse2" : "pulse1"][o] = dac(v) * gain(k);
+          const table = DUTY[ch.duty], per = (2048 - ch.period) * 4;
+          let sum = 0, left = cps;
+          while (ch.timer <= left) { sum += table[ch.pos] * ch.timer; left -= ch.timer; ch.timer = per; ch.pos = (ch.pos + 1) & 7; }
+          ch.timer -= left; sum += table[ch.pos] * left;
+          out[k ? "pulse2" : "pulse1"][o] = dac(ch.on ? ch.env.vol * sum / cps : 0) * gain(k);
         }
       }
       // wave: one 4-bit sample every (2048 - period) * 2 T-states, 32 per pass
       if (w.dac && power) {
-        w.timer -= cps;
-        while (w.timer <= 0) { w.timer += (2048 - w.period) * 2; w.pos = (w.pos + 1) & 31; }
-        const s = w.on && w.level ? w.ram[w.pos] >> (w.level - 1) : 0;
-        out.wave[o] = dac(s) * gain(2);
+        const on = w.on && w.level > 0, down = w.level - 1, per = (2048 - w.period) * 2;
+        let sum = 0, left = cps;
+        while (w.timer <= left) { if (on) sum += (w.ram[w.pos] >> down) * w.timer; left -= w.timer; w.timer = per; w.pos = (w.pos + 1) & 31; }
+        w.timer -= left; if (on) sum += (w.ram[w.pos] >> down) * left;
+        out.wave[o] = dac(sum / cps) * gain(2);
       }
       // noise: LFSR clocked every (div ? 16*div : 8) << shift T-states
       if (n.dac && power) {
+        let high = 0, left = cps; // T-states of this sample the output bit was high
         if (n.shift < 14) {
-          n.timer -= cps;
           const per = (n.div ? 16 * n.div : 8) << n.shift;
-          while (n.timer <= 0) {
-            n.timer += per;
+          while (n.timer <= left) {
+            if (n.lfsr & 1) high += n.timer;
+            left -= n.timer; n.timer = per;
             const x = ((n.lfsr ^ (n.lfsr >> 1)) & 1) ^ 1; // XNOR of bits 0,1 feeds bit 15 (and 7 in short mode)
             n.lfsr = (n.lfsr & 0x7FFF) | (x << 15);
             if (n.width) n.lfsr = (n.lfsr & ~0x80) | (x << 7);
             n.lfsr >>= 1;
           }
+          n.timer -= left;
         }
-        const v = n.on && (n.lfsr & 1) ? n.env.vol : 0;
-        out.noise[o] = dac(v) * gain(3);
+        if (n.lfsr & 1) high += left;
+        out.noise[o] = dac(n.on ? n.env.vol * high / cps : 0) * gain(3);
       }
     }
     for (const name of GB_PARTS) {

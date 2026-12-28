@@ -352,7 +352,7 @@ export const RUNNERS = { // parse / emulate / render per chip — the page's CHI
     run: (M, parsed, n, secs, prog) => M.runGBSAsync(parsed, n, secs, prog),
     lead: (M, res) => { const ev = M.reconstruct(res.apuLog, res.frames, res.frameSec); return (ev.length ? Math.min(...ev.map(e => e.startFrame)) : 0) * res.frameSec; },
     render: (M, res, o) => M.renderApu(res.apuLog, res.frames, res.frameSec, o),
-    streamRun: (M, parsed, n, secs, o) => M.createGbsStream && M.createGbsRun && M.primeLead ? M.createGbsStream(M.createGbsRun(parsed, n), M.gbsFrames(parsed, secs), {sampleRate: o.sampleRate, reconstruct: M.reconstruct, primeLead: M.primeLead}) : undefined,
+    streamRun: (M, parsed, n, secs, o) => M.createGbsStream && M.createGbsRun && M.primeLead ? (run => M.createGbsStream(run, M.gbsFrames(run, secs), {sampleRate: o.sampleRate, reconstruct: M.reconstruct, primeLead: M.primeLead}))(M.createGbsRun(parsed, n)) : undefined,
     channels: ["pulse1", "pulse2", "wave", "noise"],
   },
   psf: { // PlayStation: the driver's samples through spu-render.mjs; the set's lib arrives in `libs`

@@ -162,7 +162,8 @@ triangle) would make it explicit.
 
 Same contract as the NES renderer: `renderApu(apuLog, frames, frameSec,
 {sampleRate, keepFrames, onProgress}) → {pulse1, pulse2, wave, noise,
-sampleRate, seconds}`. It models: the four DACs (0–15 → ±1, off = 0),
+sampleRate, seconds}`. Every channel gives its average over the output
+sample (2026-12-28), silence is zero whatever is switched. It models: the four DACs,
 duty sequencers stepping every (2048−x)·4 T-states, the wave channel's
 32 nibbles at (2048−x)·2 with the NR32 shift levels, the 15/7-bit LFSR
 at 262144/(r·2^s), hardware envelopes (64 Hz), length counters (256 Hz),
@@ -196,12 +197,14 @@ curve. Renders at roughly 300–400× realtime in Node.
   captures a sensible seed.
 - **CPU.** No interrupt dispatch, HALT/STOP end the current call, DIV/LY
   are derived from the cycle counter (good enough for RNG and wait
-  loops), timer registers are write-and-forget, no CGB registers (KEY1,
+  loops), a TMA or TAC write sets the rate of the PLAY calls that follow
+  (2026-12-28), no CGB registers (KEY1,
   VRAM/WRAM banks, HDMA — writes are ignored, reads return the last
   write). Cycle counts are the table's T-states, not bus-accurate.
-- **APU reads.** NRxx registers read back the last written byte rather
-  than the hardware's OR-masks; NR52 reads power | $0F ("all active"),
-  the same white lie nsf.mjs tells for $4015.
+- **APU reads.** `createGbChipState` (gbs.mjs, 2026-12-28): NRxx registers
+  read back with the hardware's OR-masks, NR52 with the channels that
+  really play. Not modelled: the extra length clock of an NRx4 write in
+  the first half of a length period, wave RAM read while it plays.
 - **Wave pitch.** Multiplied by the measured cycle count in wave RAM
   (1, 2 or 4). A table with a non-integer number of cycles, or a
   sample-playback table, is reported at the formula pitch.
