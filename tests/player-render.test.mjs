@@ -329,13 +329,13 @@ async function playingFill(a, mode, key) {
   a.tick(500); await flush(4); answerWants(a); a.tick(200); await flush(4);
 }
 
-test("mid-play adoption (chip stream auto): the chunk sources stop at T and the whole render's start at T, at lead + the song position at T; the level waits for the next ▶", async () => {
+test("mid-play adoption (chip stream auto): the chunk sources stop at T and the whole render's start at T, at lead + the song position at T; the level makes no step", async () => {
   const a = await createApp({edition: "player", intervals: true});
   const key = "albums/nes/x/mid.mid";
   await playingFill(a, "auto", key);
   assert.equal(a.run("S.playing"), true);
   assert.ok(a.run("chip.stream.srcs.length") > 0, "playing from chunks");
-  a.run(`globalThis.__streamSrcs = chip.stream.srcs.slice(); chip.loud = {lufs: -20, peak: -3, src: "stream"};
+  a.run(`globalThis.__streamSrcs = chip.stream.srcs.slice(); globalThis.__gain = S.levels.gainDb;
          __workers[0].msgs.length = 0;
          __workers[0].onmessage({data: {filled: {id: S.songKey, fillMs: 900, factor: 34, leadSec: 0.25, wholeLeadSec: 0.25}}});`);
   assert.equal(a.run("__workers[0].msgs.filter(m => m.adopt).length"), 1, "adopts while playing");
@@ -349,11 +349,11 @@ test("mid-play adoption (chip stream auto): the chunk sources stop at T and the 
   assert.equal(when, T);
   const expect = a.run(`chip.lead + playSecAt(${T}) * S.playRate`);
   assert.ok(Math.abs(offset - expect) < 1e-9, "offset = lead + sec(T) × rate: " + offset + " vs " + expect);
-  assert.equal(a.run("chip.loud.src"), "stream", "no level step mid-song");
+  assert.equal(a.run("chip.loud.src"), "measured", "the whole song is measured");
+  assert.ok(a.run("S.levels.gainDb") <= a.run("__gain"), "no level step up mid-song: " + a.run("S.levels.gainDb") + " after " + a.run("__gain"));
   a.run("stop()");
   a.run("play(0, {noCountIn: true})"); await flush();
   for (let i = 0; i < 20 && !a.run("S.playing"); i++) { a.tick(100); await flush(4); }
-  assert.equal(a.run("chip.loudNext"), null, "the next ▶ took the whole song's level");
   assert.equal(a.run("chip.loud.src"), "measured");
 });
 

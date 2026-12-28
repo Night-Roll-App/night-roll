@@ -218,7 +218,7 @@ test("console names: with the switch off the blind test names none", async () =>
 
 test("an even loudness: a quiet tune heard for the first time comes up, a loud one down, both to the same place", async () => {
   const a = await app(), rate = 8000;
-  const gain = (amp, quiet) => { a.context.__pcm = Float32Array.from({ length: rate * 2 }, (_, i) => amp * Math.sin(i * 0.35)); return a.run(`S.blind.quiet = ${quiet}; S.songKey = "k"; chip.key = "k"; chip.loud = null; chip.stream = {key: "k", rate: ${rate}, tracks: [], silent: new Set(), loudAcc: {next: 0, parts: [], secs: 0, noCache: true}};
+  const gain = (amp, quiet) => { a.context.__pcm = Float32Array.from({ length: rate * 2 }, (_, i) => amp * Math.sin(i * 0.35)); return a.run(`S.blind.quiet = ${quiet}; S.songKey = "k"; chip.key = "k"; chip.loud = null; chip.stream = {key: "k", rate: ${rate}, tracks: [], silent: new Set(), chunkFrames: ${2 * rate}, loudest: -Infinity, loudSoFar: {meter: loudMeter(${rate}), seen: new Set()}};
     for (let i = 0; i < 4; i++) loudStreamChunk(i, {pulse1: {numberOfChannels: 1, duration: 2, getChannelData: () => __pcm}}, ${rate}); songLevels().gainDb`); };
   const loud = gain(0.6, true), quiet = gain(0.14, true), apart = 20 * Math.log10(0.6 / 0.14);
   assert.ok(loud < 0, "the loud one: " + loud); assert.ok(quiet > 0, "the quiet one: " + quiet);

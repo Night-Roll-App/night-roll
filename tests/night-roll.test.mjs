@@ -2728,13 +2728,13 @@ test("chip stream mode: a late track entering after the 20 s measurement keeps t
   run(`song.tracks = [{name: "harp", notes: []}, {name: "strings", notes: []}];
        trackState = [{muted: false, solo: false}, {muted: false, solo: false}];
        songKey = "albums/ps1/x/step.mid";
-       chip.key = songKey; chip.pcm = null; chip.buffers = null; chip.kind = "psf"; chip.loud = null; chip.loudNext = null; ensureAudio();
+       chip.key = songKey; chip.pcm = null; chip.buffers = null; chip.kind = "psf"; chip.loud = null; ensureAudio();
        chip.stream = {key: songKey, gen: 0, rate: 44100, tracks: ["harp", "strings"], silent: new Set(["strings"]), heard: new Set(["harp"]),
-                      cache: new Map(), pinnedIdx: new Set(), scheduled: new Map(), waiters: new Map(), bytes: 0, peakBytes: 0, live: true, srcs: [], loudAcc: null};
+                      cache: new Map(), pinnedIdx: new Set(), scheduled: new Map(), waiters: new Map(), bytes: 0, peakBytes: 0, live: true, srcs: []};
        applyLevels();`); // play(): nothing measured yet
   const db = x => 20 * Math.log10(x);
   const before = val(`levels.console`);
-  run(`chip.loud = {lufs: -20.3, peak: -8.4, src: "measured (stream, first 20 s)"};`); // loudStreamChunk, mid-play
+  run(`chip.loud = {lufs: -20.3, peak: -8.4, src: "measured"};`); // the whole song's measurement, mid-play
   run(`chipStreamOnChunk({id: songKey, gen: 0, idx: 14, tracks: {strings: new Float32Array(64)}});`);
   assert.equal(val(`levels.chipTracks.has(1)`), true, "the late track gets the console level");
   assert.ok(Math.abs(db(val(`levels.console`)) - db(before)) < 0.01, "no level step mid-song: " + (db(val(`levels.console`)) - db(before)).toFixed(2) + " dB");
@@ -2754,23 +2754,23 @@ test("chip stream mode: a first listen plays at the gain its opening chunks meas
   run(`song.tracks = [{name: "lead", notes: []}];
        trackState = [{muted: false, solo: false}];
        songKey = "albums/n64/x/loud.mid";
-       chip.key = songKey; chip.pcm = null; chip.buffers = null; chip.kind = "usf"; chip.loud = null; chip.loudNext = null; ensureAudio();
+       chip.key = songKey; chip.pcm = null; chip.buffers = null; chip.kind = "usf"; chip.loud = null; ensureAudio();
        chip.stream = {key: songKey, gen: 0, rate: ${rate}, tracks: ["lead"], silent: new Set(), heard: new Set(["lead"]),
                       cache: new Map(), pinnedIdx: new Set(), scheduled: new Map(), waiters: new Map(), bytes: 0, peakBytes: 0, live: false, srcs: [],
-                      loudAcc: {next: 0, parts: [], secs: 0, cacheKey: null, noCache: true}};
+                      chunkFrames: 2 * ${rate}, loudest: -Infinity, loudSoFar: {meter: loudMeter(${rate}), seen: new Set()}};
        globalThis.__chunk = amp => { const n = 2 * ${rate}, l = new Float32Array(n);
          for (let i = 0; i < n; i++) l[i] = amp * Math.sin(2 * Math.PI * 440 * i / ${rate});
          return {lead: {numberOfChannels: 2, duration: 2, getChannelData: () => l}}; };`);
   const db = x => 20 * Math.log10(x);
   for (let i = 0; i < 4; i++) run(`loudStreamChunk(${i}, __chunk(1.8), ${rate});`); // 8 s in hand at ▶ (chipStreamOpen's wait)
-  assert.equal(val(`chip.loud`), null, "not the 20 s measurement yet");
+  assert.equal(val(`chip.loud`), null, "a part of a song is no measurement of it");
   const whole = val(`songGainDb(measureLoudness(...(() => { const m = loudMix({lead: (() => { const c = __chunk(1.8).lead.getChannelData(); return {l: c, r: c}; })()}, ${rate}); return [m.L, m.R]; })(), ${rate}))`);
   assert.ok(whole < -6, "the signal is a hot one: " + whole);
   run(`applyLevels();`); // play()
   const step = db(val(`levels.console`)) - whole;
   assert.ok(Math.abs(step) < 0.5, "a first listen sits at the song's own gain, not 0 dB: off by " + step.toFixed(2) + " dB");
   // a quiet opening never lifts the song: 0 dB, as before
-  run(`chip.stream.loudAcc = {next: 0, parts: [], secs: 0, cacheKey: null, noCache: true};`);
+  run(`chip.stream.loudest = -Infinity; chip.stream.loudSoFar = {meter: loudMeter(${rate}), seen: new Set()};`);
   for (let i = 0; i < 4; i++) run(`loudStreamChunk(${i}, __chunk(0.01), ${rate});`);
   run(`applyLevels();`);
   assert.equal(val(`levels.console`), 1, "a quiet opening plays at 0 dB, never boosted");

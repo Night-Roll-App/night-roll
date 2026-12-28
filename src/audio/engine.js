@@ -28,7 +28,10 @@ export function trackAudible(ti) { // what you HEAR: mute and solo (they never h
 // and the Mixer's track meters (tapped after the fader) keep their meaning.
 // The master was a fixed 0.22 (−13 dB) until 2026-10-07; the song gain
 // replaced it (docs/plans/2026-10-07-console-loudness.md).
-export function masterChain(ctx) { // master gain → safety-net limiter → destination; the caller assigns S.master/S.limiter
+// hold (live playback only, never a file): after the limiter nothing passes OUT_CEIL. The compressor alone does not hold
+// the top: 20:1 plus its built-in make-up gain let a signal 24 dB too loud out at +1.5 dBFS (Chromium, tests/e2e/volume-ceiling.spec.mjs; to-do #3674).
+export const OUT_CEIL = 0.97; // −0.26 dBFS
+export function masterChain(ctx, hold) { // master gain → safety-net limiter → destination; the caller assigns S.master/S.limiter
   const master = ctx.createGain();
   master.gain.value = S.masterVol;
   let limiter = null;
@@ -36,7 +39,17 @@ export function masterChain(ctx) { // master gain → safety-net limiter → des
     limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -1; limiter.knee.value = 0; limiter.ratio.value = 20;
     limiter.attack.value = 0.001; limiter.release.value = 0.1;
-    master.connect(limiter); limiter.connect(ctx.destination);
+    master.connect(limiter);
+    let out = ctx.destination;
+    if (hold && ctx.createWaveShaper) {
+      const N = 4097, curve = new Float32Array(N);
+      for (let i = 0; i < N; i++) curve[i] = Math.max(-OUT_CEIL, Math.min(OUT_CEIL, -1 + 2 * i / (N - 1)));
+      out = ctx.createWaveShaper();
+      out.curve = curve;
+      out.connect(ctx.destination);
+    }
+    limiter.connect(out);
+    limiter._out = out; // where the Mixer's limiter stage joins (fx.js fxMasterWire)
   } else master.connect(ctx.destination);
   return {master, limiter};
 }
@@ -181,13 +194,18 @@ export function trackSend(ti) {
   tg._send = s;
   return s;
 }
-export function updateTrackGains() {
+// ramp: the song gain moves over that many seconds instead of at once (audio/levels.js, while a song sounds)
+export function updateTrackGains(ramp) {
   if (!S.audio) return;
   S.song.tracks.forEach((_, ti) => {
     if (S.trackGains[ti]) S.trackGains[ti].gain.setValueAtTime(trackAudible(ti) ? trackVol(ti) : 0, S.audio.currentTime);
     if (S.trackGains[ti] && S.trackGains[ti]._send) S.trackGains[ti]._send.gain.setValueAtTime(trackAudible(ti) ? trackVol(ti) : 0, S.audio.currentTime);
     if (S.trackPanners[ti]) S.trackPanners[ti].pan.setValueAtTime(trackPan(ti), S.audio.currentTime);
-    if (S.trackGains[ti] && S.trackGains[ti]._level) S.trackGains[ti]._level.gain.setValueAtTime(trackLevelVal(ti), S.audio.currentTime);
+    if (S.trackGains[ti] && S.trackGains[ti]._level) {
+      const g = S.trackGains[ti]._level.gain, t = S.audio.currentTime;
+      g.cancelScheduledValues(t);
+      if (ramp > 0) { g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(trackLevelVal(ti), t + ramp); } else g.setValueAtTime(trackLevelVal(ti), t);
+    }
   });
   const rv = S.master && S.reverbBus.get(S.master);
   if (rv && rv._ret) rv._ret.gain.setValueAtTime(reverbReturnVal(rv), S.audio.currentTime);
@@ -374,7 +392,7 @@ export function ensureAudio() { // one context for the app's lifetime — iOS Sa
   audioSessionType("ambient");
   S.audio = new (window.AudioContext || window.webkitAudioContext)();
   S.audio.onstatechange = () => { logDebug("audio state: " + (S.audio && S.audio.state) + (document.hidden ? " (app hidden)" : "")); if (S.audio && S.audio.state === "closed") logErr("audio engine closed by the system — tap ▶ to rebuild it"); };
-  ({master: S.master, limiter: S.limiter} = masterChain(S.audio));
+  ({master: S.master, limiter: S.limiter} = masterChain(S.audio, true));
   S.trackGains = []; S.trackPanners = [];
   warmContext();
 }

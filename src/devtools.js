@@ -73,6 +73,7 @@ import * as audioMetronome from "./audio/metronome.js";
 import * as audioBounce from "./audio/bounce.js";
 import * as audioLoudness from "./audio/loudness.js";
 import * as audioLevels from "./audio/levels.js";
+import * as audioVolumeLog from "./audio/volume-log.js";
 import * as modelSong from "./model/song.js";
 import * as modelSelection from "./model/selection.js";
 import * as modelNoteshape from "./model/noteshape.js";
@@ -194,7 +195,7 @@ export function exposeGlobals() {
                      modelCatalog, modelGrid, modelEdits, modelRollnotes,
                      platformBase, platformMode, platformUsage, platformStorage, platformSongstore, platformCatalogue, platformFolder, platformNative,
                      audioEngine, audioFx, audioVoices, audioTransport, audioSeam, audioCapcore,
-                     audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels,
+                     audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels, audioVolumeLog,
                      modelSong, modelSelection, modelNoteshape, modelPatch, modelKitGuess, modelProvenance, modelAlbumOrder, modelVersions, modelUndoPersist, modelJobs,
                      importHub, importZip, importArchive, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, playerScopes, playerDiscover, playerLanes, playerBlindGame, playerBlind, playerFront, playerFindNicks, playerFindMatch, playerFind, importCapwork, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerSpace, playerListen, playerRating, playerLists, syncPublish,
                      genDrummer, genAround, genMarch, uiAudition, uiGroups, genBassist, genAnalysis,
