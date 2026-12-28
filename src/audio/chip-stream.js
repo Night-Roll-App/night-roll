@@ -24,10 +24,8 @@ import { chipRender } from "./chip.js";
 import { chipLoudPending } from "./chip.js";
 import { chipBuster } from "./chip.js";
 import { chipLogWait } from "./chip.js";
-import { loudStreamChunk } from "./levels.js";
-import { loudCacheGet } from "./levels.js";
+import { loudStreamOpen, loudStreamChunk, loudStreamWhole, loudStreamMeasure, levelsRetarget } from "./levels.js";
 import { applyLevels } from "./levels.js";
-import { LOUD_VERSION } from "./loudness.js";
 import { chipKeepPitch } from "./chip-pitch.js";
 import { chipKpPlace } from "./chip-pitch.js";
 import { chipKpStreamBuffers } from "./chip-pitch.js";
@@ -206,7 +204,7 @@ export function chipStreamOnChunk(c) {
   st.cache.set(c.idx, {buffers, bytes, pinned: st.pinnedIdx.has(c.idx)});
   if (st.fill) chipFillFrontier(st, Math.min(c.idx * st.chunkFrames + st.chunkFrames + st.overlap, st.frames)); // the worker serves a chunk only once the fill has passed its end
   if (unsilenced && S.levels) applyLevels({keepGain: true}); // its level too: play() set it from the silent list, so a late-entering track kept the synth's level all song (Josh, Terminal #323-325 — The Birth of God, ~15 dB quiet)
-  loudStreamChunk(c.idx, buffers, st.rate); // an unmeasured song: its first chunks stand in for the whole (audio/levels.js)
+  loudStreamChunk(c.idx, buffers, st.rate); // its level is safe before the chunk is scheduled (audio/levels.js)
   st.bytes = 0; for (const e of st.cache.values()) st.bytes += e.bytes;
   st.peakBytes = Math.max(st.peakBytes, st.bytes);
   const waiters = st.waiters.get(c.idx);
@@ -481,6 +479,7 @@ export function chipStreamOpenWorker(kind, src, secs, rate, forKey, budget, mode
       // a fill session's own messages (tools/chip-worker.mjs, "fill session")
       if (m.progress && typeof m.progress === "object") { chipStreamOnProgress(m.progress); return; }
       if (m.debug && typeof m.debug === "object") { logDebug(m.debug.message); return; }
+      if (m.loud) { loudStreamWhole(m.loud); return; }
       if (m.filled) { chipStreamOnFilled(m.filled); return; }
       if (m.done) { chipStreamOnDone(m.done); return; }
     };
@@ -557,25 +556,24 @@ export async function chipStreamOpen(auto) {
   }
   const fromSec = (typeof S.song !== "undefined" && S.song && typeof S.playCursor !== "undefined" && S.playCursor > 0) ? tickToSec(S.song, S.playCursor) : 0;
   const idx0 = chipStreamIdxForTapeSec(chip.lead + fromSec * S.playRate);
-  // the song gain's measurement: album.json's, else this device's cache, else
-  // the chunks as they arrive in order from here (loudStreamChunk)
-  const pend = chipLoudPending(forKey, src), cached = loudCacheGet(pend.cacheKey);
+  // the song gain's measurement: album.json's, else this device's cache, else the chunks as they arrive (never up)
+  // until the whole song is measured. A register chip's fill always stored whole songs, so its old slot counts too.
   chip.kind = kind;
-  chip.loud = pend.loud && pend.loud.v === LOUD_VERSION ? {...pend.loud, src: "album"} : cached ? {...cached, src: "cache"} : null;
-  chip.stream.loudAcc = chip.loud ? null : {next: idx0, parts: [], secs: 0, cacheKey: pend.cacheKey, noCache: !!w.fill};
+  loudStreamOpen(chip.stream, chipLoudPending(forKey, src), !!w.fill && CHIPS[kind].fill === true);
   // unmeasured (a window session; a fill measures the whole song at adoption): the pump's first horizon is asked for
   // now and waited on, briefly, so play()'s gain reads it (loudStreamSoFar)
   const last = Math.ceil(chip.stream.frames / chip.stream.chunkFrames) - 1;
-  const premeasure = !!chip.stream.loudAcc && !w.fill;
+  const premeasure = !chip.loud && !w.fill;
   const idxN = Math.max(idx0, Math.min(Number.isFinite(last) ? last : Infinity, idx0 + (premeasure ? chipStreamIdxForTapeSec(CHIP_STREAM_HORIZON_VISIBLE) : 1)));
   chipStreamRequestRange(idx0, idxN);
   await chipStreamWaitFor(idx0);
-  if (premeasure && chip.stream && chip.stream.key === forKey && chip.stream.loudAcc && idxN > idx0) {
+  if (premeasure && chip.stream && chip.stream.key === forKey && idxN > idx0) {
     const more = []; for (let i = idx0 + 1; i <= idxN; i++) more.push(chipStreamWaitFor(i));
     await Promise.race([Promise.all(more), new Promise(r => setTimeout(r, CHIP_STREAM_MEASURE_WAIT_MS))]);
   }
   if (S.songKey !== forKey || !chip.stream || chip.stream.key !== forKey) return chip.key === forKey && !chip.stream && !!chip.buffers; // superseded while waiting (a fill adopted meanwhile is ready too)
   if (S.chipWorker && !w.fill) S.chipWorker.postMessage({idle: {id: forKey}}); // one state-only sweep (not for a fill: its silence is known only at {filled}, chipStreamOnSilent) so an all-silent track re-enables synth promptly, not only after it happens to fall inside a rendered window
+  if (!w.fill) loudStreamMeasure(); // after the first window, which it must not hold up (a fill measures at adoption)
   if (w.fill) chipLogWait(forKey, w.tPost, w.timing);
   console.log("[chip] stream ready: " + forKey + " — playing the console's own sound (stream mode)");
   return true;
@@ -638,6 +636,7 @@ export function chipStreamOnFilled(f) {
   logDebug("console voice: filled " + (f.fillMs / 1000).toFixed(1) + " s (" + Math.round(f.factor) + "× real time) — " + songTitleOf(f.id));
   if (Number.isFinite(f.wholeLeadSec) && Math.abs(f.wholeLeadSec - f.leadSec) > 1e-6) logDebug("console voice: the fast start's lead " + f.leadSec.toFixed(3) + " s differs from the whole capture's " + f.wholeLeadSec.toFixed(3) + " s — " + songTitleOf(f.id));
   chipStreamAdopt();
+  if (!st.adopting) loudStreamMeasure(); // held chunks (a seam, keep-pitch, On): its level need not wait for the adoption
 }
 export function chipStreamOnDone(d) {
   const st = chip.stream;
@@ -656,19 +655,18 @@ export function chipStreamOnDone(d) {
 }
 // The seamless mid-play swap: the chunk sources stop at T and the whole render's sources start at T, at the song
 // position T falls on (native loop points and the album end as chipStart sets them). Both hold the same samples, so
-// the join is a hard splice like a loop wrap. The level stays as it is; the whole song's waits for the next ▶.
+// the join is a hard splice like a loop wrap. The level goes to the whole song's: down at once, up by gliding.
 export function chipStreamSwap(d) {
-  const st = chip.stream, old = st.srcs, loudNow = chip.loud;
+  const st = chip.stream, old = st.srcs;
   st.srcs = []; // chipPublish stops what is in here at once
   const ok = chipStreamPublishFill(d);
   const T = S.audio.currentTime + CHIP_ADOPT_LEAD_SEC; // after chipPublish built the buffers: nothing below can start late
   for (const s of old) { try { s.stop(T); } catch (err) { /* already done */ } }
   if (!ok) return;
-  chip.loudNext = {key: S.songKey, loud: chip.loud};
-  chip.loud = loudNow;
   const at = playSecAt(T);
   chipStart(at, T);
   chip.srcs.push(...old); // a stop() inside the 0.25 s stops them too
+  levelsRetarget("the whole song is measured");
   logDebug("console voice: whole render adopted mid-play at " + at.toFixed(1) + " s");
 }
 export function chipStreamPublishFill(d) {

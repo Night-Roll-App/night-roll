@@ -85,6 +85,7 @@
 // PS1 / PS2 fill too when their whole render fits as it is (step 9); a register song too long to hold whole streams
 // in a window seeked by snapshots (step 8, seekableStream).
 import { loadM } from "./worker-load.mjs";
+import * as LOUD from "../src/audio/loudness.js"; // the namespace, not names: a stale cached copy must not stop the worker from loading
 export { loadM }; // tests/chip-worker.test.mjs and register-stream import it from here
 const CHIP_RATE_STEPS = [48000, 32000, 24000, 22050]; // resampled by the renderer's own sampleRate option; 22050 is the floor
 // canStream (2026-09-30, Aeon Battle crash — open-items.md "2026-09-30 21:40"):
@@ -594,11 +595,12 @@ export async function handleStream(streams, data, post) {
       const wholePlan = planChipRender({tracks: chipEstimateTracksW(R, res, M), seconds: secs, sampleRate: rate, channels: R.stereo ? 2 : 1, budget, canStream: true});
       if (!wholePlan.refuse && !wholePlan.mono && wholePlan.rate === rate) { await startFill(streams, data, R, post, {M, res, plan: wholePlan, tRecv, tMods}); return; }
     }
-    const streamObj = R.stream(M, res, {sampleRate: rate});
+    const mkStream = () => R.stream(M, res, {sampleRate: rate});
+    const streamObj = mkStream();
     const leadSec = R.lead(M, res);
     const {wIn, wOut} = fadeWeights(overlap);
     streams.set(id, {
-      kind, M, R, res, streamObj,
+      kind, M, R, res, streamObj, mkStream, leadSec,
       C: chunkFrames, O: overlap, totalFrames: streamObj.frames, tracks: streamObj.tracks,
       gen: null, nextIdx: 0, tailBuf: null, wIn, wOut,
       checkpoints: new Map(), everNonSilent: new Set(),
@@ -627,13 +629,13 @@ async function startRegisterWindow(streams, data, R, post) {
   const M = await loadM(files, shared, own, v);
   const B = budget || 2_000_000_000;
   const stereo = !!R.stereo && !(R.stereoBudgetMin && B < R.stereoBudgetMin);
-  const inner = R.streamRun(M, R.parse(M)(bytes, libs), n == null ? 1 : n, secs, {sampleRate: rate, monoOnly: !!R.stereo && !stereo});
+  const mkStream = () => { const so = R.streamRun(M, R.parse(M)(bytes, libs), n == null ? 1 : n, secs, {sampleRate: rate, monoOnly: !!R.stereo && !stereo}); if (so && so.dropHistory) so.dropHistory(); return so; };
+  const inner = mkStream();
   if (!inner || !inner.dropHistory || !inner.snapshot) { post({stream: {id, error: "no stream for " + kind + " (an older cached module set)"}}); return; }
-  inner.dropHistory();
   const streamObj = seekableStream(inner);
   const {wIn, wOut} = fadeWeights(overlap);
   streams.set(id, {
-    kind, M, R, res: null, streamObj,
+    kind, M, R, res: null, streamObj, mkStream, leadSec: streamObj.leadSec,
     C: chunkFrames, O: overlap, totalFrames: streamObj.frames, tracks: streamObj.tracks,
     gen: null, nextIdx: 0, tailBuf: null, wIn, wOut,
     checkpoints: new Map(), everNonSilent: new Set(),
@@ -855,6 +857,35 @@ export async function handleWant(streams, data, post) {
   }
 }
 
+const MEASURE_REST_MS = 15; // between the seconds of song: nobody waits for this one, and each second's buffers are freed before the next (a phone's memory)
+// {measure: {id}} -> {loud: {id, lufs, peak, ms}}: the loudness of the WHOLE song, for a window session the page has no
+// measurement for (a song too big to hold is never whole on the page, and its first seconds say nothing about the
+// rest: to-do #3674), or a filled fill session the page may not adopt yet. A second stream object of the same song renders front to back, a second of song per turn, and
+// only the meter's numbers are kept; the listener's own chunks are answered between the turns.
+export async function handleMeasure(streams, data, post) {
+  const {id} = data, st = streams.get(id);
+  if (!st || st.measuring || (st.fill && !st.filled)) return;
+  st.measuring = true;
+  const t0 = Date.now();
+  try {
+    const fs = st.streamObj.sampleRate, meter = LOUD.loudMeter(fs), lead = st.leadSec || 0;
+    let k0 = 0;
+    const so = !st.fill ? st.mkStream() : {frames: st.totalFrames, render: n => { // a filled fill holds the whole song already
+      const cut = a => a.subarray(k0, k0 + n), out = {};
+      for (const [name, k] of Object.entries(st.kept)) out[name] = k.l ? {l: cut(k.l), r: cut(k.r)} : cut(k);
+      k0 += n; return out; }};
+    for (let at = 0; at < so.frames;) {
+      await new Promise(r => setTimeout(r, MEASURE_REST_MS));
+      if (streams.get(id) !== st) return; // another song's session took over
+      const n = Math.min(Math.round(fs), so.frames - at), {L, R} = LOUD.loudMix(so.render(n), fs, {lead: Math.max(0, lead - at / fs)});
+      meter.push(L, R);
+      at += n;
+    }
+    post({loud: {id, ...meter.result(), ms: Date.now() - t0}});
+  } catch (err) { post({debug: {id, message: "whole-song loudness failed: " + (err && err.message || err)}}); }
+  finally { st.measuring = false; }
+}
+
 // {idle: {id}} -> {silent: {id, names}}: a state-only pass (no rendering)
 // reporting every track that has not produced one audible sample in any
 // chunk rendered so far (the complement of everNonSilent, built for free by
@@ -928,6 +959,7 @@ if (typeof self !== "undefined") self.onmessage = async e => {
   if (e.data && e.data.stream) { await handleStream(streamSessions, e.data.stream, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.want) { await handleWant(streamSessions, e.data.want, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.seek) { handleSeek(streamSessions, e.data.seek, (m, t) => self.postMessage(m, t)); return; }
+  if (e.data && e.data.measure) { await handleMeasure(streamSessions, e.data.measure, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.idle) { handleIdle(streamSessions, e.data.idle, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.adopt) { handleAdopt(streamSessions, e.data.adopt, (m, t) => self.postMessage(m, t)); return; }
   const {id, kind, files, shared, own, v, bytes, libs, n, secs, rate, budget, title} = e.data;
