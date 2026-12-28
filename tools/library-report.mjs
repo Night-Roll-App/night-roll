@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, rename
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { albumFaults, exactFaults, LIMITS } from "./library-check.mjs";
+import { albumFaults, songFaults, exactFaults, CHECKABLE, LIMITS } from "./library-check.mjs";
 import { OUT, CONSOLE, engineOf, zipsOf, zipFiles, openApp, spread } from "./library-test.mjs";
 import { REFS, matchSong, reasonsOf } from "./import-audit.mjs";
 
@@ -29,7 +29,7 @@ export async function exact({dir, songs = 4, minutes = 6, secs = 20, only = null
     if (!existsSync(REFS[a.kind].bin())) throw new Error("reference emulator missing at " + REFS[a.kind].bin() + " — run tools/chip-ref/build.sh");
     const eng = engines[a.kind] || (engines[a.kind] = exactEngine(a.kind));
     // songs, not effects; a pending row is not known to be one
-    const tunes = a.rows.filter(r => !r.effect && !r.error && !r.silent && !r.pending && !r.skipped), pick = spread(tunes.length, songs).map(i => tunes[i]);
+    const tunes = a.rows.filter(r => !r.effect && !r.error && !r.silent && !r.pending && !r.skipped), even = new Set(spread(tunes.length, songs)), pick = tunes.filter((r, i) => even.has(i) || songFaults(r).some(f => CHECKABLE.has(f.id))); // and every song with a fault the comparison can settle
     const file = r => path.join(E, r.key + ".json"), todo = pick.filter(r => { const x = readJson(file(r)); return !x || x.engine !== eng; });
     if (!todo.length) continue;
     if (Date.now() > end || process.memoryUsage().rss > 3e9) { left++; continue; }
@@ -95,13 +95,13 @@ const WHY = {
   "x-missing": "notes are missing or end too early", "x-extra": "notes sound where the console is silent", "x-level": "some notes are louder or quieter than they should be"};
 export function exactSentence(x) {
   const why = x.why.slice(0, 2).map(w => WHY[w.id]).join(", and ");
-  return "Next to an exact copy of the console, " + (x.low >= x.n ? "every song we compared" : x.low + " of the " + x.n + " songs we compared") + " sounds different: ".replace("sounds", x.low > 1 && x.low < x.n ? "sound" : "sounds") + why + ".";
+  return "Next to a trusted copy of the console, " + (x.low >= x.n ? "every song we compared" : x.low + " of the " + x.n + " songs we compared") + " sounds different: ".replace("sounds", x.low > 1 && x.low < x.n ? "sound" : "sounds") + why + ".";
 }
 
 // where a fault most likely comes from, for the next jobs: [cause, place in the code]. Suspicions, not findings.
 export const SUSPECT = {
   "no-open": "per message, see errors", error: "per message, see errors",
-  same: "tools/n64/rare.mjs miniRamSequence / rareSequenceOfSet: the song a mini names is not found, the first one in memory is taken",
+  same: "tools/n64/rare.mjs miniRamSequence / rareSequenceOfSet: the song a mini names is not found, the first one in memory is taken; on the PlayStation tools/psx/capture.mjs psfSong, the same way",
   "same-length": "src/audio/capcore.js captureTrackCore: NO_LOOP_CAP_SEC (no loop found and no length in the file)",
   "no-tune": "tools/psx/capture.mjs psfSong: a stub sequence of the driver is taken for the song",
   synth: "the instrument table of the game is not found: tools/psx/capture.mjs psfSong + vab.mjs, tools/n64/bank.mjs",
@@ -120,7 +120,8 @@ export function buildReport({dir, out = OUT}) {
   const albums = [], causes = new Map(), errors = new Map();
   const cause = (id, album, n) => { const c = causes.get(id) || {id, albums: 0, songs: 0, examples: [], where: SUSPECT[id] || ""}; c.albums++; c.songs += n; c.examples.push([n, album]); causes.set(id, c); };
   for (const a of have) {
-    const r = albumFaults(a, a.rows), x = VOICES[a.kind] ? exactFaults(a.rows.map(w => w.key && readJson(path.join(out, "exact", w.key + ".json"))).filter(Boolean), VOICES[a.kind]) : null;
+    if (VOICES[a.kind]) for (const w of a.rows) if (w.key) w.exact = readJson(path.join(out, "exact", w.key + ".json"));
+    const r = albumFaults(a, a.rows), x = VOICES[a.kind] ? exactFaults(a.rows.map(w => w.exact).filter(Boolean), VOICES[a.kind]) : null;
     const errs = a.rows.filter(w => w.error).map(w => w.error);
     if (a.error) errs.push(a.error);
     for (const e of new Set(errs.map(e => e.replace(/\d+/g, "N").replace(/"[^"]*"/g, "\"…\"").slice(0, 140)))) { const k = (CONSOLE[a.kind] || "?") + ": " + e, v = errors.get(k) || {albums: 0, examples: []}; v.albums++; v.examples.push(a.album); errors.set(k, v); }

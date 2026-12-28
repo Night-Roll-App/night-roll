@@ -128,9 +128,20 @@ export function songFacts({mix, voices, notes, rate, flat = false}) {
   };
 }
 
+// Faults the exact comparison can judge: when the console's own sound is the same there, they are the music.
+export const CHECKABLE = new Set(["jump", "gap", "mute-voice"]);
+export function cleared(fault, row, x, L = LIMITS) {
+  if (!x || x.error || !(x.score >= L.exactScore)) return false;
+  const f = row.facts, to = Math.min(x.secs || 0, row.secs);
+  if (fault.id === "jump") return f.jump.at + 2 <= to;
+  if (fault.id === "gap") return f.gap.at + f.gap.sec <= to;
+  return fault.id === "mute-voice" && !x.voices.some(v => v && v.missing > 0.2);
+}
+
 // What is wrong with one song. row: {title, stated (the file's own length, s), secs (the import's length), looped,
 // effect, error?, silent?, facts?}. Returns [{id, detail}] — id is one of FAULTS.
-export function songFaults(row, L = LIMITS) {
+export const songFaults = (row, L = LIMITS) => faultsOf(row, L).filter(f => !cleared(f, row, row.exact, L));
+function faultsOf(row, L) {
   const out = [], f = row.facts, add = (id, detail) => out.push({id, detail});
   if (row.error) { add("error", row.error); return out; }
   // notes and no console sound: the player falls back to its plain synthesizer for them (chip.js chipPublish), a whole
@@ -178,7 +189,8 @@ export function albumFaults(album, rows, L = LIMITS) {
   const done = rows.map((r, i) => i).filter(i => !rows[i].pending && !rows[i].skipped && !(rows[i].silent && !rows[i].stated)); // an empty slot nobody listed: the import leaves it out
   const tunes = done.filter(i => rows[i].facts && !rows[i].effect && rows[i].facts.notes > L.fewNotes);
   const groups = (idx, key) => { const m = new Map(); for (const i of idx) { const k = key(rows[i]); if (k) m.set(k, (m.get(k) || []).concat(i)); } return [...m.values()].sort((a, b) => b.length - a.length); };
-  const any = done.filter(i => rows[i].facts && rows[i].facts.notes > 7), same = groups(any, r => r.facts.noteHash)[0] || [];
+  const any = done.filter(i => rows[i].facts && rows[i].facts.notes > 7), names = g => new Set(g.map(i => rows[i].title || i)).size;
+  const same = groups(any, r => r.facts.noteHash).filter(g => g.length < L.sameSongs || names(g) >= L.sameSongs || names(g) === names(any))[0] || []; // one song in the rip three times under one name is a copy
   if (same.length >= L.sameSongs && same.length >= L.sameShare * any.length) {
     faults.push({id: "same", detail: same.length + " of " + any.length + " tested songs have the very same notes", songs: same.length});
     for (const i of same) songs[i].push({id: "same", detail: "the same notes as " + (same.length - 1) + " other songs"});

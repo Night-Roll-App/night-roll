@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { songFacts, songFaults, albumFaults, exactFaults, LIMITS } from "../tools/library-check.mjs";
+import { songFacts, songFaults, albumFaults, cleared, exactFaults, LIMITS } from "../tools/library-check.mjs";
 import { runLibrary, spread } from "../tools/library-test.mjs";
 import { buildReport, reportHtml, sentence, plainError } from "../tools/library-report.mjs";
 import { REFS, matchSong } from "../tools/import-audit.mjs";
@@ -157,4 +157,14 @@ test("NES and Game Boy against their reference emulator: the made-up test files 
     const r = await matchSong(kind, RUNNERS[kind], M, bytes, "." + kind, 5, 1);
     assert.ok(r.score >= 90, kind + " scored " + r.score + " " + JSON.stringify(r.voices));
   }
+});
+
+test("a jump, a gap or a silent voice the real console has too is the music", () => {
+  const row = {secs: 60, facts: {jump: {at: 6, db: 9}, gap: {at: 30, sec: 10}}}, x = {score: LIMITS.exactScore, secs: 20, voices: [{missing: 0}, null]};
+  assert.equal(cleared({id: "jump"}, row, x), true);
+  assert.equal(cleared({id: "gap"}, row, x), false, "the comparison ended before it");
+  assert.equal(cleared({id: "mute-voice"}, row, x), true);
+  assert.equal(cleared({id: "mute-voice"}, row, {...x, voices: [{missing: 0.9}]}), false);
+  assert.equal(cleared({id: "jump"}, row, {...x, score: 50}), false);
+  assert.equal(cleared({id: "clip"}, row, x), false);
 });
