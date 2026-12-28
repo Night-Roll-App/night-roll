@@ -481,6 +481,7 @@ test("Composer…: his text for one song or a whole game wins, survives a reload
   assert.equal(stubAt(app, "snes/credit-snes/five").composer, undefined, "the file's field is untouched");
   assert.equal(app.run(`playerCreditEntry(${G}).songs["albums/snes/credit-snes/five.mid"]`), "Noriko Matsueda");
   // the backfill never touches it (raise nothing: the song is done) and a fresh app (reload) reads it from the stub
+  await app.run("songLS.flush()"); // the edit is on disk before the reload (a busy machine read it too early)
   const stored = Object.fromEntries([...app.store.entries()]);
   const again = await createApp({edition: "player", storage: stored, idb}); // the same device: its song store and localStorage
   await again.run("kvOpen()");

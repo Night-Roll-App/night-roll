@@ -54,6 +54,10 @@ export class SparseImage {
   write(offset, bytes) {
     // keep ranges sorted and non-overlapping; later writes win
     const end = offset + bytes.length;
+    // the common case, a chunk after everything written so far: a rip is thousands of ascending chunks,
+    // and rebuilding the list for each cost a second per image
+    const tail = this.ranges[this.ranges.length - 1];
+    if (bytes.length && (!tail || tail.offset + tail.bytes.length <= offset)) { this.ranges.push({offset, bytes}); return; }
     const kept = [];
     for (const r of this.ranges) {
       const rEnd = r.offset + r.bytes.length;
