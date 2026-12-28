@@ -316,24 +316,26 @@ export async function gbsReadsAgain(gbs, songIndex1Based, seconds, stop = () => 
   }
   return run.differs;
 }
-// Did that reader hear nothing in this song (silence, or a driver that waited for ever) where this one hears notes? Those
+// Did that reader hear nothing in this song (silence, or a driver that waited for ever, maybe after some notes: the
+// import refused those whole) where this one hears notes? Those
 // songs were left out of an album at its import, or of the playlist that came with it. reconstruct: gbs/notes.mjs's.
 // null: stopped.
-export async function gbsLeftOut(gbs, songIndex1Based, reconstruct, stop = () => false, seconds = 30, budgetMs = 12) {
+export async function gbsLeftOut(gbs, songIndex1Based, reconstruct, stop = () => false, budgetMs = 12) {
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   let last = now();
-  const hears = async old => {
+  const hears = async old => { // notes, and it runs on without a fault: a slot that ends in one is no song
+    let any = false;
     let run; try { run = createGbsRun(gbs, songIndex1Based, old); } catch (err) { return false; }
-    const frames = gbsFrames(run, seconds), step = Math.ceil(frames / 30);
+    const frames = gbsFrames(run, 75), step = Math.ceil(frames / 30);
     while (run.frames < frames) {
       const to = Math.min(frames, run.frames + step);
       while (run.frames < to) {
         try { run.step(1); } catch (err) { return false; }
         if (now() - last >= budgetMs) { if (stop()) return null; await microYield(); last = now(); }
       }
-      if (reconstruct(run.apuLog, run.frames, run.frameSec).length) return true;
+      any = any || reconstruct(run.apuLog, run.frames, run.frameSec).length > 0;
     }
-    return false;
+    return any;
   };
   const before = await hears(true);
   return before === null ? null : before ? false : hears(false);

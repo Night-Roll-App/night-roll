@@ -215,6 +215,9 @@ const player = async () => {
 test("songs the old reader could not hear are told from those it could", async () => {
   const g = parse(sixSongs());
   assert.deepEqual(await Promise.all([1, 2, 3, 4, 5, 6].map(n => gbsLeftOut(g, n, reconstruct))), [false, true, false, true, true, false]);
+  // a note, then a second later a wait for the channel to be over: the old reader waited for ever, and its import refused the song
+  const wait = parse(makeRawGBS([...set(0x11, 0), ...set(0x12, 0xF0), ...set(0x13, 0x40), ...set(0x14, 0xC6), RET], [0xF0, 0x81, 0x3C, 0xE0, 0x81, ...when([0xFE, 60, 0x20], [0xF0, 0x26, 0xCB, 0x47, 0x20, 0xFA]), RET]));
+  assert.equal(await gbsLeftOut(wait, 1, reconstruct), true);
 });
 
 test("an album already on a device gets its left-out songs once, in the file's order; a deleted song stays deleted and his songs stay as they are", async () => {
