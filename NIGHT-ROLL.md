@@ -6739,6 +6739,11 @@ name one person's albums; this repo is public).
   (LGPL 2.1) through tools/chip-ref/refgme.cpp, the mix and every voice in one run,
   flat equaliser, no added stereo. `import-audit.mjs` on a .nsf or .gbs gives a row
   a slot.
+  Only the SNES reference is exact. gme mixes the channels in a straight line (the
+  NES's own noise and triangle come out 3-7 dB louder) and slides by a frame, so
+  from it only a lost voice, a wrong pitch or speed counts, and on the Game Boy
+  noise 5 dB too loud (`exactFaults`; the rest is `unsure` in the JSON). It also
+  settles a jump, a gap or a mute voice: the console does it too, then it is music.
 
 **PlayStation, PlayStation 2 and Nintendo 64 against an exact emulator: a plan.**
 Both are test tools outside the app, fetched at a pinned commit like

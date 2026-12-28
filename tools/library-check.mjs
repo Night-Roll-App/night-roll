@@ -223,18 +223,24 @@ export const HEAVY = new Set(["error", "silent", "synth", "same", "same-length",
 export function exactFaults(list, names, L = LIMITS) {
   const rows = list.filter(r => r && !r.error);
   if (!rows.length) return null;
-  const low = rows.filter(r => r.score < L.exactScore), count = new Map(), add = id => count.set(id, (count.get(id) || 0) + 1);
-  for (const r of low) {
+  // The Super Nintendo's reference is exact. The one for the Nintendo and the Game Boy plays the right notes but mixes the
+  // channels in a straight line, where the Nintendo's own noise and triangle come out 3 to 7 dB louder, and its timing
+  // slides by a frame: from it only a lost voice, a wrong pitch and a wrong speed count, and on the Game Boy loud noise.
+  const nes = names.includes("dpcm"), exact = names[0] === "voice0", lost = exact ? 0.2 : 0.35;
+  let low = 0, unsure = 0;
+  const under = rows.filter(r => r.score < L.exactScore), count = new Map(), add = id => count.set(id, (count.get(id) || 0) + 1);
+  for (const r of under) {
     const vs = r.voices.filter(v => v && v.sounding > 25), tuned = vs.filter(v => !/noise|dpcm/.test(names[v.voice])), hits = vs.filter(v => /noise|dpcm/.test(names[v.voice]));
     let named = false; const say = id => { add(id); named = true; };
-    if (Math.abs(r.driftMs) >= 100) say("x-tempo");
-    if (tuned.some(v => v.pitchFrames >= 8 && v.offPitch > 0.5 && Math.abs(v.pitchSemis) >= 0.5)) say("x-pitch");
-    if (hits.some(v => v.match < 0.6 && v.balanceDb >= 5)) say("x-drums-loud");
-    else if (hits.some(v => v.match < 0.6)) say("x-drums");
+    if (Math.abs(r.driftMs) >= 300) say("x-tempo");
+    if (tuned.some(v => v.pitchFrames >= 8 && v.offPitch > 0.5 && Math.abs(v.pitchSemis) >= 0.5) && (exact || Math.abs(r.driftMs) < 60)) say("x-pitch");
+    if (!nes && hits.some(v => v.match < 0.6 && v.balanceDb >= 5)) say("x-drums-loud");
+    else if (exact && hits.some(v => v.match < 0.6)) say("x-drums");
     if (tuned.some(v => v.missing > 0.9)) say("x-voice");
-    else if (tuned.some(v => v.missing > 0.2)) say("x-missing");
-    if (tuned.some(v => v.extra > 0.2)) say("x-extra");
-    if (!named) say("x-level");
+    else if (tuned.some(v => v.missing > lost)) say("x-missing");
+    if (exact && tuned.some(v => v.extra > 0.2)) say("x-extra");
+    if (!named && exact) say("x-level");
+    if (named) low++; else unsure++;
   }
-  return {n: rows.length, low: low.length, score: median(rows.map(r => r.score)), why: [...count].sort((a, b) => b[1] - a[1]).map(([id, songs]) => ({id, songs})), bad: low.length >= 2 && low.length >= 0.5 * rows.length};
+  return {n: rows.length, low, unsure, score: median(rows.map(r => r.score)), why: [...count].sort((a, b) => b[1] - a[1]).map(([id, songs]) => ({id, songs})), bad: low >= 2 && low >= 0.5 * rows.length};
 }

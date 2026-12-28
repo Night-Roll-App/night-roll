@@ -111,7 +111,7 @@ export const SUSPECT = {
   jump: "the console's volume commands in the renderer", "mute-voice": "the console's renderer: the instrument's sample or key range is not found (psx/spu-render.mjs, n64/render.mjs)",
   "no-notes": "the console's note reader", unwritten: "the console's note reader", "few-notes": "a jingle, or a slot of the file that is no song", unread: "the file's reader",
   "x-drums-loud": "tools/gbs/apu-render.mjs noise: the shift register is read once a sample, so a clock faster than the output folds back at full level", "x-drums": "tools/nsf/apu-render.mjs / tools/gbs/apu-render.mjs noise channel",
-  "x-pitch": "the processor or its timers (tools/spc/cpu-spc700.mjs, tools/nsf/cpu6502.mjs): the driver plays other notes", "x-tempo": "play rate and timers", "x-voice": "the voice's renderer",
+  "x-pitch": "the processor or its timers (tools/spc/cpu-spc700.mjs, tools/nsf/cpu6502.mjs): the driver plays other notes", "x-tempo": "play rate and timers", "x-voice": "tools/gbs/gbs.mjs, the read of 0xFF26 (NR52): it always says every channel plays, so a driver that asks first never starts the wave channel (tried: with the real answer it does)",
   "x-missing": "the voice's envelope and length counters", "x-extra": "the voice's envelope and length counters", "x-level": "envelope, volume, echo",
 };
 
@@ -151,6 +151,7 @@ export function reportHtml(r) {
   const day = new Date(r.when).toLocaleDateString("en-US", {month: "long", day: "numeric", year: "numeric"});
   const no = ["Whether PlayStation, PlayStation 2 and Nintendo 64 songs sound exactly like the real console. The test finds songs that are broken, silent or mixed up there, not an instrument that is slightly wrong.",
     r.tested < r.songs ? `${(r.songs - r.tested).toLocaleString("en-US")} of ${r.songs.toLocaleString("en-US")} songs. ${r.tested.toLocaleString("en-US")} were tested, spread over every album, and each up to its first one or two minutes.` : "What comes after the first two minutes of a song (one minute on the Super Nintendo).",
+    "How sure a missing note is on the Nintendo (NES): there the copy we compare with is a good one, not a perfect one.",
     "Whether a song has the right name.", "What the phone adds: its speaker, headphones and the volume while you skip between songs."];
   if (r.untested.length) no.unshift(r.untested.length + " albums, not reached yet: " + r.untested.join(", ") + ".");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your library, tested</title><style>
