@@ -6724,7 +6724,8 @@ name one person's albums; this repo is public).
 - **Facts and thresholds are apart.** `songFacts` stores what was measured;
   `songFaults` / `albumFaults` put `LIMITS` to it when the report is made, so a
   threshold changes without measuring again (`FACTS_VERSION` when a fact changes).
-- **Faults:** does not open, silent, silent for long although notes are written,
+- **Faults:** does not open, silent, notes with no console sound (the player beeps
+  them on its synthesizer), silent for long although notes are written,
   clipping after the song's gain, one tune under many names (then the rest of the
   album is not measured), one length for every song, far longer or shorter than
   the file says (not when it loops, not when the file says the same for every

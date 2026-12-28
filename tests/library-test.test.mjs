@@ -40,8 +40,12 @@ test("a sound song has no fault, and one pass of a tune its file counts twice is
 });
 test("does not open; no sound; no sound for long", () => {
   assert.deepEqual(ids({error: "bad magic"}), ["error"]);
-  assert.deepEqual(ids({silent: true}), ["silent"]);
-  assert.deepEqual(ids(row(song({amp: () => 0}))), ["silent"]);
+  assert.deepEqual(ids({silent: true, stated: 30}), ["silent"]);
+  const slots = albumFaults({}, [{silent: true, stated: 0}, row(song())]);
+  assert.deepEqual([slots.verdict, slots.tested], ["good", 1], "an empty slot no playlist names is left out, as the import leaves it out");
+  assert.deepEqual(ids(row(song({amp: () => 0}))), ["synth"], "notes and no console sound: the player beeps them");
+  assert.deepEqual(ids({noSound: "no instrument table", secs: 30}), ["synth"]);
+  assert.deepEqual(ids(row(song({amp: () => 0, write: () => []}))), ["silent"]);
   assert.ok(ids(row(song({amp: (v, t) => t > 10 && t < 22 ? 0 : 1}))).includes("gap"), "12 s of written notes and nothing heard");
   assert.ok(!ids(row(song({amp: (v, t) => t > 10 && t < 13 ? 0 : 1}))).includes("gap"), "a rest of 3 s is music");
 });
@@ -57,8 +61,9 @@ test("length far from the file's; a sound effect and the ripper's default length
   assert.deepEqual(ids(row(song(), {stated: 200, looped: true})), [], "it loops: the file counts several passes");
   assert.deepEqual(ids(row(song({secs: 60}), {stated: 20, secs: 60})), ["long"]);
   assert.deepEqual(ids(row(song(), {stated: 200, effect: true})), []);
-  const rows = Array.from({length: 6}, (_, i) => row(song({melody: k => 60 + (k * (i + 2)) % 11, secs: 30 + i}), {stated: 180, secs: 30 + i}));
-  assert.equal(albumFaults({}, rows).verdict, "good", "180 s for every song is a default");
+  const rows = Array.from({length: 6}, (_, i) => row(song({melody: k => 60 + (k * (i + 2)) % 11, secs: 30 + i}), {stated: 175, secs: 30 + i}));
+  assert.equal(albumFaults({}, rows).verdict, "good", "the same length for every song is a default");
+  assert.deepEqual(ids(row(song(), {stated: 300})), [], "and so are five minutes to the second");
 });
 test("loudness far off: one hit holds a quiet song down", () => {
   const s = song({amp: (v, t) => v === "bass" && t < 0.05 ? 8 : 0.02});

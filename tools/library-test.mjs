@@ -100,11 +100,14 @@ export async function openApp() {
           notes.push({track: t.name, t: at, d: tickToSec(r.parsed, n.t + n.d) - at, p: n.p, v: n.v, level});
         }
       }
-      if (!R || !(R.stream || R.streamRun)) return {...out, error: "no sound for this console"};
-      const bytes = row.bytes || sess.bytes, parsed = R.parse(M)(bytes, libs), want = Math.max(1, Math.min(secs, max));
+      if (!R || !(R.stream || R.streamRun)) return {...out, noSound: "no renderer for this console"};
+      const bytes = row.bytes || sess.bytes, want = Math.max(1, Math.min(secs, max));
       let st;
-      if (R.stream) st = R.stream(M, await R.run(M, parsed, row.slot, want, () => {}), {sampleRate: RATE});
-      else st = R.streamRun(M, parsed, row.slot, want + 10, {sampleRate: RATE}); // + the silence before the first note, cut below
+      try {
+        const parsed = R.parse(M)(bytes, libs);
+        if (R.stream) st = R.stream(M, await R.run(M, parsed, row.slot, want, () => {}), {sampleRate: RATE});
+        else st = R.streamRun(M, parsed, row.slot, want + 10, {sampleRate: RATE}); // + the silence before the first note, cut below
+      } catch (err) { return {...out, noSound: String(err && err.message || err).slice(0, 300)}; }
       const lead = Math.round((st.leadSec || 0) * RATE), N = Math.max(1, Math.min(st.frames - lead, Math.round(want * RATE)));
       const L = new Float32Array(N), Rr = new Float32Array(N), parts = new Map();
       for (let at = 0; at < lead + N;) {

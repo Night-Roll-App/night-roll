@@ -74,6 +74,7 @@ export function sentence(f, t, rec = {}) {
     case "same-length": return who + " " + verb("stop", "stops") + " at exactly the same moment.";
     case "no-tune": return "It opens, but its songs are only one or two notes.";
     case "error": return who + " " + verb("do", "does") + " not open. " + (rec.error ? plainError(rec.error) + "." : "");
+    case "synth": return who + " " + verb("play", "plays") + " with plain beeps: the app does not find the game's own instruments.";
     case "silent": return who + " " + verb("make", "makes") + " no sound at all.";
     case "gap": return who + " " + verb("go", "goes") + " quiet for a long time in the middle.";
     case "clip": return who + " " + verb("crackle", "crackles") + ": the sound is louder than it can be.";
@@ -82,7 +83,7 @@ export function sentence(f, t, rec = {}) {
     case "quiet": return who + " " + verb("are", "is") + " much quieter than the rest of your music.";
     case "loud": return who + " " + verb("are", "is") + " much louder than the rest of your music.";
     case "jump": return who + " suddenly " + verb("get", "gets") + " louder or quieter for no reason in the music.";
-    case "mute-voice": return "In " + who.toLowerCase() + " an instrument is silent although its notes are there.";
+    case "mute-voice": return "In " + who.toLowerCase() + " an instrument of the game is not found, and a plain beep plays its notes.";
     case "no-notes": return who + " " + verb("play", "plays") + ", but no notes are shown.";
     case "unwritten": return "In " + who.toLowerCase() + " much of the music shows no notes.";
     case "few-notes": return who + " " + verb("are", "is") + " only one or two notes.";
@@ -103,7 +104,8 @@ export const SUSPECT = {
   same: "tools/n64/rare.mjs miniRamSequence / rareSequenceOfSet: the song a mini names is not found, the first one in memory is taken",
   "same-length": "src/audio/capcore.js captureTrackCore: NO_LOOP_CAP_SEC (no loop found and no length in the file)",
   "no-tune": "tools/psx/capture.mjs psfSong: a stub sequence of the driver is taken for the song",
-  silent: "the console's renderer, or a slot of the file that holds no song", gap: "the driver stops after the song; src/audio/capcore.js keeps the silent rest (no loop found)",
+  synth: "the instrument table of the game is not found: tools/psx/capture.mjs psfSong + vab.mjs, tools/n64/bank.mjs",
+  silent: "a slot of the file that holds no song", gap: "the driver stops after the song; src/audio/capcore.js keeps the silent rest (no loop found)",
   clip: "src/audio/loudness.js songGainDb and the renderer's own ceiling", long: "src/audio/capcore.js captureTrackCore: loop not found, or found too late", short: "tools/nsf/notes.mjs trimSustainedTail / the sequence's end",
   quiet: "src/audio/loudness.js songGainDb: LOUD_PEAK_CAP holds a song with one loud hit down", loud: "src/audio/loudness.js songGainDb: LOUD_GAIN_MIN",
   jump: "the console's volume commands in the renderer", "mute-voice": "the console's renderer: the instrument's sample or key range is not found (psx/spu-render.mjs, n64/render.mjs)",

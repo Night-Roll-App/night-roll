@@ -13,22 +13,24 @@ export const FACTS_VERSION = 2; // bump when songFacts measures something else: 
 
 export const LIMITS = {
   gapSec: 8,            // nothing sounds this long although notes are written there
-  restSec: 20,          // nothing sounds and nothing is written this long, the end of the song apart
-  fewNotes: 2,          // a song of this many notes or fewer is no tune
+  gapStarts: 3,         // … and this many notes begin in it (one held note that has died away is no fault)
+  restSec: 30,          // nothing sounds and nothing is written this long, the end of the song apart
+  fewNotes: 2,          // a song of 15 s or more with this many notes or fewer is no tune
   sameSongs: 3,         // this many songs of an album with the very same notes
   sameShare: 0.25,      // and this share of the album
   lengthOver: 1.6,      // longer than the file says by this factor (and 15 s)
+  loopOver: 3,          // … when it loops: a rip may fade a long tune out before it has played once
   lengthUnder: 0.3,     // shorter than the file says by this factor (and 15 s): one pass of a tune the file counts twice, with its fade, is 0.4 or more
   lengthSlack: 15,
-  loudOff: 8,           // LU from the level every song is brought to
-  faintDb: -40,         // the middle level of a song after its gain
+  loudOff: 6.5,           // LU from the level every song is brought to
+  faintDb: -36,         // the middle level of a song after its gain
   overDb: 0.5,          // dB over full scale after the song's gain
   flatShare: 0.002,     // share of samples stuck at the voice's own ceiling
   jumpDb: 8,           // a sudden change of level with the same voices playing the same strength
   voiceNotes: 8,        // a voice with this many notes …
   voiceSilentSec: 5,    // … over this much time, and never a sound
   voiceShare: 0.05,     // … that holds this share of the song's notes
-  noteless: 0.35,       // share of the sounding time with no note written
+  noteless: 0.6,       // share of the sounding time with no note written (an echo rings on after its note)
   badShare: 0.25,       // an album is bad when this share of its songs is wrong
   exactScore: 70,       // a song that agrees with the exact emulator less than this (per cent of its sounding time) differs
 };
@@ -62,14 +64,15 @@ export function levelJump(mixDb, voices) {
   for (let f = W; f + W < n; f++) {
     const a = side(mixDb, f - W, f), b = side(mixDb, f + 1, f + 1 + W), step = b.mid - a.mid;
     if (a.mid < SILENT_DB || b.mid < SILENT_DB || Math.abs(step) < 6 || Math.max(a.spread, b.spread) > Math.min(8, Math.abs(step))) continue;
+    if (Math.abs(mixDb[f - 1] - a.mid) > 5 || Math.abs(mixDb[f + 1] - b.mid) > 5) continue; // on its way before or after: a fade, a chord dying away
     const steps = [];
     let alone = 0;
     for (const v of voices) {
-      const la = [], lb = [];
+      const la = [], lb = [], hits = (f0, f1) => { let n = 0; for (let g = f0; g < f1; g++) n += v.on[g]; return n; };
       for (let g = f - W; g < f; g++) if (v.vel[g] > 0) la.push(v.db[g] - db(v.vel[g] / 127));
       for (let g = f + 1; g <= f + W; g++) if (v.vel[g] > 0) lb.push(v.db[g] - db(v.vel[g] / 127));
       if (la.length < half && lb.length < half) continue;
-      if (la.length < half || lb.length < half) alone++; // this voice came in or left: the notes explain it
+      if (la.length < half || lb.length < half || hits(f - W, f) < 2 || hits(f + 1, f + 1 + W) < 2) alone++; // this voice came in, left, or holds one note: the notes explain it
       else steps.push(median(lb) - median(la));
     }
     if (!steps.length || alone > steps.length / 2) continue;
@@ -90,11 +93,11 @@ export function songFacts({mix, voices, notes, rate, flat = false}) {
   { const l = levels(mix.L, rate), r = levels(mix.R, rate); for (let f = 0; f < m.length; f++) m[f] = Math.max(m[f], l[f], r[f]); } // a "surround" voice is silent in mono
   const inside = notes.filter(n => n.t < secs - 0.05);
   const any = new Uint8Array(F), byName = new Map();
-  for (const v of voices) byName.set(v.name, {name: v.name, notes: 0, vel: new Float64Array(F), db: levels(v.pcm, rate), flat: flat ? flatRuns(v.pcm) : 0});
+  for (const v of voices) byName.set(v.name, {name: v.name, notes: 0, vel: new Float64Array(F), on: new Uint8Array(F), db: levels(v.pcm, rate), flat: flat ? flatRuns(v.pcm) : 0});
   const stray = new Map(); // notes of a track no voice carries
   for (const n of inside) {
     const v = byName.get(n.track) || byName.get(n.track.replace(/ kit$/, "")); // the drum hits of a sampled voice are a track of their own: "voice3 kit"
-    if (v) v.notes++; else stray.set(n.track, (stray.get(n.track) || 0) + 1);
+    if (v) { v.notes++; v.on[Math.min(F - 1, Math.max(0, Math.floor(n.t / FRAME)))] = 1; } else stray.set(n.track, (stray.get(n.track) || 0) + 1);
     const a = Math.floor(n.t / FRAME), b = Math.min(F - 1, Math.floor((n.t + n.d) / FRAME));
     for (let f = a; f <= b; f++) { any[f] = 1; if (v) v.vel[f] = Math.max(v.vel[f], n.level ? n.level(Math.max(n.t, (f + 0.5) * FRAME)) : n.v); }
   }
@@ -106,7 +109,7 @@ export function songFacts({mix, voices, notes, rate, flat = false}) {
   for (let f = 0; f < F;) {
     if (m[f] > SILENT_DB) { f++; continue; }
     let e = f, w = 0; while (e < F && m[e] <= SILENT_DB) { w += any[e]; e++; }
-    if (w * FRAME > gap.sec) gap = {sec: +(w * FRAME).toFixed(1), at: +(f * FRAME).toFixed(1)};
+    if (w * FRAME > gap.sec) gap = {sec: +(w * FRAME).toFixed(1), at: +(f * FRAME).toFixed(1), starts: inside.filter(n => n.t >= f * FRAME && n.t < e * FRAME).length};
     if (e < F && f > 0 && (e - f) * FRAME > rest.sec) rest = {sec: +((e - f) * FRAME).toFixed(1), at: +(f * FRAME).toFixed(1)};
     f = e;
   }
@@ -130,23 +133,26 @@ export function songFacts({mix, voices, notes, rate, flat = false}) {
 export function songFaults(row, L = LIMITS) {
   const out = [], f = row.facts, add = (id, detail) => out.push({id, detail});
   if (row.error) { add("error", row.error); return out; }
-  if (row.silent || (f && !f.soundSec)) { add("silent", f && f.notes ? f.notes + " notes, no sound" : "no sound and no notes"); return out; }
+  // notes and no console sound: the player falls back to its plain synthesizer for them (chip.js chipPublish), a whole
+  // song here, one voice of it further down
+  if (row.noSound || (f && f.notes && !f.soundSec)) { add("synth", row.noSound || f.notes + " notes, no sound of the console"); return out; }
+  if (row.silent || (f && !f.soundSec)) { add("silent", "no sound and no notes"); return out; }
   if (!f) return out;
   if (!f.notes) add("no-notes", f.soundSec + " s of sound, no note");
-  else if (f.notes <= L.fewNotes && !row.effect && row.secs >= 5) add("few-notes", f.notes + " note" + (f.notes === 1 ? "" : "s"));
-  if (f.gap.sec >= L.gapSec) add("gap", f.gap.sec + " s at " + f.gap.at + " s, with notes");
+  else if (f.notes <= L.fewNotes && !row.effect && row.secs >= 15) add("few-notes", f.notes + " note" + (f.notes === 1 ? "" : "s"));
+  if (f.gap.sec >= L.gapSec && f.gap.starts !== undefined && f.gap.starts >= L.gapStarts) add("gap", f.gap.sec + " s at " + f.gap.at + " s, with notes");
   else if (f.rest.sec >= L.restSec) add("gap", f.rest.sec + " s at " + f.rest.at + " s");
   const over = f.peak + songGainDb(f);
   if (Number.isFinite(over) && over > L.overDb) add("clip", "+" + over.toFixed(1) + " dB over");
   else if (f.flat > L.flatShare) add("clip", (100 * f.flat).toFixed(1) + "% of samples stuck at the top");
   if (row.effect || row.secs < 3) return out; // a sound effect has no length, level or line to hold it to
-  if (row.stated > 0 && row.secs > 0 && !row.default) {
-    if (row.secs > row.stated * L.lengthOver && row.secs > row.stated + L.lengthSlack) add("long", Math.round(row.secs) + " s, the file says " + Math.round(row.stated));
+  if (row.stated > 0 && row.secs > 0 && !row.default && !roundLength(row.stated)) {
+    if (row.secs > row.stated * (row.looped ? L.loopOver : L.lengthOver) && row.secs > row.stated + L.lengthSlack) add("long", Math.round(row.secs) + " s, the file says " + Math.round(row.stated));
     if (!row.looped && row.secs < row.stated * L.lengthUnder && row.secs < row.stated - L.lengthSlack) add("short", Math.round(row.secs) + " s, the file says " + Math.round(row.stated));
   }
   // the loudness a whole song is brought to counts its loud parts only: one hard hit, and the rest stays faint. So the
   // middle level of what sounds counts too (about -20 dB in a song at the target)
-  const mid = median(f.env.filter(x => x > SILENT_DB)), faint = mid != null && f.soundSec > 5 ? mid + songGainDb(f) : 0;
+  const mid = median((f.env || []).filter(x => x > SILENT_DB)), faint = mid != null && f.soundSec > 5 ? mid + songGainDb(f) : 0;
   if (faint < L.faintDb) add("quiet", "most of it at " + faint.toFixed(0) + " dB");
   const at = f.lufs + songGainDb(f);
   if (faint >= L.faintDb && Number.isFinite(at) && f.soundSec > 5 && Math.abs(at - LOUD_TARGET) > L.loudOff) add(at < LOUD_TARGET ? "quiet" : "loud", (at - LOUD_TARGET).toFixed(1) + " dB from the others");
@@ -157,21 +163,24 @@ export function songFaults(row, L = LIMITS) {
   return out;
 }
 
+// 2, 3, 5 minutes to the second: what a ripper writes when he does not know, not a length somebody measured
+export const roundLength = s => s >= 120 && (s % 60 === 0 || s === 150);
+
 // What is wrong with an album as a whole, and which of its songs. album: {error?, unread: [names]}, rows as above.
 // → {faults: [{id, detail, songs}], songs: [[fault…] per row], wrong, tested, verdict: "good" | "some" | "bad"}
 export function albumFaults(album, rows, L = LIMITS) {
-  const faults = [], songs = rows.map(r => r.skipped || r.pending ? [] : songFaults(r, L));
+  const faults = [], songs = rows.map(r => r.skipped || r.pending || (r.silent && !r.stated) ? [] : songFaults(r, L));
   if (album.error || !rows.length) return {faults: [{id: "no-open", detail: album.error || "no song in it", songs: 0}], songs, wrong: rows.length, tested: 0, verdict: "bad"};
   if (album.unread && album.unread.length) faults.push({id: "unread", detail: album.unread.length + " files", songs: album.unread.length});
   // one stated length for nearly every song is the ripper's default, not a fact about them
   const st = new Map(); for (const r of rows) if (r.stated > 0) st.set(r.stated, (st.get(r.stated) || 0) + 1);
   for (const [x, n] of st) if (n >= 5 && n >= 0.5 * rows.length) for (let i = 0; i < rows.length; i++) if (rows[i].stated === x && songs[i].length) songs[i] = songFaults({...rows[i], default: true}, L);
-  const done = rows.map((r, i) => i).filter(i => !rows[i].pending && !rows[i].skipped);
+  const done = rows.map((r, i) => i).filter(i => !rows[i].pending && !rows[i].skipped && !(rows[i].silent && !rows[i].stated)); // an empty slot nobody listed: the import leaves it out
   const tunes = done.filter(i => rows[i].facts && !rows[i].effect && rows[i].facts.notes > L.fewNotes);
   const groups = (idx, key) => { const m = new Map(); for (const i of idx) { const k = key(rows[i]); if (k) m.set(k, (m.get(k) || []).concat(i)); } return [...m.values()].sort((a, b) => b.length - a.length); };
-  const same = groups(tunes, r => r.facts.noteHash)[0] || [];
-  if (same.length >= L.sameSongs && same.length >= L.sameShare * tunes.length) {
-    faults.push({id: "same", detail: same.length + " of " + tunes.length + " tested songs have the very same notes", songs: same.length});
+  const any = done.filter(i => rows[i].facts && rows[i].facts.notes > 7), same = groups(any, r => r.facts.noteHash)[0] || [];
+  if (same.length >= L.sameSongs && same.length >= L.sameShare * any.length) {
+    faults.push({id: "same", detail: same.length + " of " + any.length + " tested songs have the very same notes", songs: same.length});
     for (const i of same) songs[i].push({id: "same", detail: "the same notes as " + (same.length - 1) + " other songs"});
   } else {
     // one length for songs that are different: the import cut them all at one place (a length the file itself states
@@ -194,7 +203,7 @@ export function albumFaults(album, rows, L = LIMITS) {
   const weight = done.reduce((n, i) => n + (songs[i].some(f => HEAVY.has(f.id)) ? 1 : songs[i].length ? 0.5 : 0), 0);
   return {faults, songs, wrong, tested: done.length, weight, verdict: weight && weight >= L.badShare * done.length ? "bad" : wrong || faults.length ? "some" : "good"};
 }
-export const HEAVY = new Set(["error", "silent", "same", "same-length", "no-tune", "no-notes", "gap", "clip", "long", "unwritten"]);
+export const HEAVY = new Set(["error", "silent", "synth", "same", "same-length", "no-tune", "no-notes", "gap", "clip", "long", "unwritten"]);
 
 // The songs compared with an exact emulator (import-audit's compareRenders). names: the voices in its order.
 // → null when nothing was compared, else {score: the median, low: songs under LIMITS.exactScore, n, why: the kinds of
