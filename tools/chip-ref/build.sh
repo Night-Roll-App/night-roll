@@ -4,6 +4,8 @@
 # game-music-emu, LGPL, fetched at a pinned commit and never committed).
 #   SNES: refspc — blargg's Snes_Spc/Spc_Dsp (the accurate DSP), driven by
 #         refspc.cpp here: raw int16 stereo at 32 kHz, voices muted by mask.
+#   NES, Game Boy: refgme — the same project's Nsf_Emu and Gbs_Emu (LGPL 2.1),
+#         driven by refgme.cpp: the mix, then every voice alone.
 # Run at background priority; no installs, only the system clang++.
 set -e
 OUT="${NR_REF_DIR:-$HOME/.night-roll-ref}"
@@ -19,3 +21,8 @@ G="$OUT/gme/gme"
 nice -n 15 clang++ -O2 -std=c++11 -w -I"$G" -DBLARGG_LITTLE_ENDIAN=1 \
   "$HERE/refspc.cpp" "$G/Snes_Spc.cpp" "$G/Spc_Cpu.cpp" "$G/Spc_Dsp.cpp" -o "$OUT/refspc"
 echo "built $OUT/refspc"
+mkdir -p "$OUT/obj"
+( cd "$OUT/obj" && nice -n 15 clang -O2 -w -c "$G"/ext/*.c ) # the VRC7's FM chip (emu2413, MIT)
+nice -n 15 clang++ -O2 -std=c++11 -w -I"$G" -DBLARGG_LITTLE_ENDIAN=1 -DVGM_YM2612_NUKED \
+  "$HERE/refgme.cpp" "$G"/*.cpp "$OUT"/obj/*.o -o "$OUT/refgme"
+echo "built $OUT/refgme"

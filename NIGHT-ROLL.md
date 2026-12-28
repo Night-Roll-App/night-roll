@@ -6715,6 +6715,64 @@ tests/spc-render.test.mjs "KON wins over a KOFF bit…", tests/import-audit.test
 (scoring on synthetic signals; the real DQ/Dracula X rips when present, CI
 skips).
 
+## Library test: every album of a phone, one verdict each (tools/library-test.mjs) — 2026-12-28
+
+"Is there any way we can test every single one of our captures?" (to-do #3676.)
+
+    LIGHT=<light.sh> zsh tools/library-test.sh run <folder of zips> --songs 12   # 0 = every song
+    LIGHT=<light.sh> zsh tools/library-test.sh exact <folder of zips> --songs 4  # after tools/chip-ref/build.sh
+    node tools/library-test.mjs report <folder of zips> --html out/library-test.html
+
+The same three lines are the nightly run: a song is measured again only when its
+file or the code of its console changed (`engineOf`: the chip's tools/ folders,
+the chip worker, capcore.js), an album is opened again only when its zip or that
+code changed. Slices of 6 minutes, one process, a turn asked for each slice, a
+result file per song (`~/.night-roll-library-test/songs`): stopped at any moment
+it goes on. The folder is only read. Pages go to `out/` (ignored by git: they
+name one person's albums; this repo is public).
+
+- **The road is the app's.** zip.js `unzip` → `nsfeExpand` → `importTagged` →
+  `importAlbums` → `openChipAlbum` → `impCaptureRun` (notes, length, loop) in the
+  vm harness, then the chip worker's `RUNNERS[kind].stream / streamRun`, mixed as
+  the app's graph mixes it, up to 120 s of a song (SNES 60 s). No emulator.
+- **Facts and thresholds are apart.** `songFacts` stores what was measured;
+  `songFaults` / `albumFaults` put `LIMITS` to it when the report is made, so a
+  threshold changes without measuring again (`FACTS_VERSION` when a fact changes).
+- **Faults:** does not open, silent, notes with no console sound (the player beeps
+  them on its synthesizer), silent for long although notes are written,
+  clipping after the song's gain, one tune under many names (then the rest of the
+  album is not measured), one length for every song, far longer or shorter than
+  the file says (not when it loops, not when the file says the same for every
+  song), faint or loud after the gain, a sudden step of the level that neither the
+  notes nor the track's own volume explain, no notes, a voice with notes and no
+  sound, sound with no notes. An album is bad when a quarter of its tested songs
+  are wrong (a song with only light faults counts half), or when half of the
+  compared songs agree with the exact emulator under 70.
+- **exact** is `import-audit.mjs`'s own comparison on songs spread over the album.
+  `REFS` now has NES and Game Boy too: game-music-emu's `Nsf_Emu` / `Gbs_Emu`
+  (LGPL 2.1) through tools/chip-ref/refgme.cpp, the mix and every voice in one run,
+  flat equaliser, no added stereo. `import-audit.mjs` on a .nsf or .gbs gives a row
+  a slot.
+  Only the SNES reference is exact. gme mixes the channels in a straight line (the
+  NES's own noise and triangle come out 3-7 dB louder) and slides by a frame, so
+  from it only a lost voice, a wrong pitch or speed counts, and on the Game Boy
+  noise 5 dB too loud (`exactFaults`; the rest is `unsure` in the JSON). It also
+  settles a jump, a gap or a mute voice: the console does it too, then it is music.
+
+**PlayStation, PlayStation 2 and Nintendo 64 against an exact emulator: a plan.**
+Both are test tools outside the app, fetched at a pinned commit like
+game-music-emu, never committed.
+
+- PS1 and PS2: the Audio Overload SDK (`eng_psf.c` and `eng_psf2.c`: a real MIPS
+  processor, the driver itself, the P.E.Op.S. SPU and SPU2). Licence: the SDK is BSD,
+  its processor core MAME's (no sale), the SPU GPL 2. A 60-line main like
+  refgme.cpp; the 24 (48) hardware voices are not our channels, so only the mix
+  can be compared: `compareRenders` with one "voice", and the onsets and pitch of
+  the mix instead of a voice's. About one job for PS1, half a job more for PS2.
+- N64: lazyusf2 (mupen64plus's processor with the RSP run as it is; GPL 2). On
+  arm64 its interpreter runs, perhaps 1-3 times as fast as the music: 10 s of 4
+  songs an album, not a whole library. Mix only, as above. About one job.
+
 ## The tempo a capture writes (tools/nsf/notes.mjs findBeat, fitTiming) — 2026-12-25
 
 NES, Game Boy, SNES and FM files hold no tempo, so the capture reads it from

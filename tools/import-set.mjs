@@ -69,7 +69,7 @@ export function gatherFiles(src) {
 // chipModules(kind) in the browser: CHIPS[kind].files (a "?" prefix means
 // optional), then .shared merged last, then .own names re-won by the chip's
 // module. The same assembly here, from the real modules on disk.
-async function loadChipModules(app, kind) {
+export async function loadChipModules(app, kind) {
   const spec = JSON.parse(app.run("JSON.stringify({files: CHIPS[" + JSON.stringify(kind) + "].files, shared: CHIPS[" + JSON.stringify(kind) + "].shared, own: CHIPS[" + JSON.stringify(kind) + "].own})"));
   const imp = async (f, optional) => {
     const p = path.join(ROOT, "tools", f + ".mjs");
