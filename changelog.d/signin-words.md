@@ -1,0 +1,1 @@
+- Privacy page: it says that our apps on one device share your sign-ins through the device's keychain, never in iCloud and never sent to us, and how to sign out of all of them. It also says that GitHub is optional, and what goes to an AI company when you use your own key.

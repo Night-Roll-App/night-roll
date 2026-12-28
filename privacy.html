@@ -13,10 +13,10 @@
 </head>
 <body>
 <h1>Night Roll — Privacy</h1>
-<p><em>Draft, 2026-09-27. Applies to the Night Roll website and the Night Roll iPad app.</em></p>
+<p><em>Draft, 2026-12-28. Applies to the Night Roll website and the Night Roll iPad app.</em></p>
 
 <h2>The short version</h2>
-<p>Night Roll has no accounts, no analytics, no ads and no server of its own.
+<p>Night Roll has no accounts of its own, no analytics, no ads and no server of its own.
 Your songs, annotations and settings stay on your device unless you choose to
 send them somewhere: your own GitHub repository, a folder you pick, or an AI
 service you configure.</p>
@@ -29,19 +29,29 @@ service you configure.</p>
   <li>Audio you record inside the app (audio tracks, dictated notes) is kept
       with the song on the device. Nothing is uploaded unless you publish the
       song.</li>
+  <li><b>Your sign-ins, in the iPad app.</b> Our apps on one device share your sign-ins through the device's keychain. They are never sent to us and are not in iCloud.
+      That goes for your key with an AI company, the address and password of a
+      computer of yours that runs an AI, and your GitHub sign-in. Each one is
+      sent only to the company or computer it belongs to. To sign out of all of
+      them: Settings › AI › What your apps share › Sign out of everything.
+      Deleting an app does not sign you out. The website keeps its own, in your
+      browser.</li>
 </ul>
 
 <h2>What leaves your device, and only when you ask</h2>
 <ul>
-  <li><b>GitHub.</b> If you paste a GitHub token in Settings, the app talks to
-      GitHub's API with it to read and publish songs and annotations in the
-      repositories you name. The token is stored on your device and sent only
-      to GitHub. Anything you publish to a public repository is public.</li>
+  <li><b>GitHub.</b> Optional: only publishing your songs needs it. If you paste
+      a GitHub token in Settings, or sign in at github.com from the iPad app,
+      Night Roll talks to GitHub's API to read and publish songs and annotations
+      in the repositories you name. The token is stored on your device and sent
+      only to GitHub. Anything you publish to a public repository is public.</li>
   <li><b>AI (✦ Ask).</b> Off until you set it up. With the in-browser model,
       the model file is downloaded once from a public CDN and runs on your
       device; your questions do not leave it. With a remote backend, the app
       sends your question, the open song's notes and your annotations to the
-      URL you entered — your own server or service, under its own terms.
+      URL you entered — your own server or service, under its own terms. With
+      your own key, it sends the same to the AI company you picked, and only
+      there.
       Night Roll ships no AI key and runs no AI service.</li>
   <li><b>Dictation.</b> The 🎤 button uses your device's built-in speech
       recognition. On Apple devices that is Apple's speech service, under
