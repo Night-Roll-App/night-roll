@@ -54,6 +54,7 @@ import { setOrigin } from "../model/provenance.js";
 import { LINK_SONGS } from "../platform/base.js";
 import { serializeNotesList } from "../model/rollnotes.js";
 import { idbNsfGet } from "../platform/storage.js";
+import { loudCacheSlot, loudCacheSlotOld } from "../audio/levels.js";
 import { chipVaultFile } from "../audio/chip.js";
 import { chipExtraVault } from "../audio/chip.js";
 import { albumMetaCache } from "../model/provenance.js";
@@ -780,7 +781,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     const userMark = draftEffectUserOf(key); // his own Song / Effect mark outlives a re-import of the same file (#1630 §3.6)
     const userComposer = draftComposerUserOf(key); // and so does his own composer text (Composer…, plan §4.5)
     impStage("write", () => draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, notesRev: NOTES_REV, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impAlbumStub(slug), ...impCreditStub(sess, n), ...(userComposer != null ? {composerUser: userComposer} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      savedStamp: 0, dirty: true, title: raw, capture: true, notesRev: NOTES_REV, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impAlbumStub(slug), ...(sess.chip === "usf" ? {readRev: IMP_READ_REV} : {}), ...impCreditStub(sess, n), ...(userComposer != null ? {composerUser: userComposer} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
       tempos: parsed.tempos,
       tracks}));
     await yieldTask();
@@ -2576,6 +2577,84 @@ export async function impCreditsBackfill() {
       try { songLS.setItem(draftStoreKey(k), JSON.stringify(next)); done++; } catch (err) { return done; }
     }
     if (marks.length && S.player && S.player.credits) delete S.player.credits["loc:" + folderOf(keys[0])]; // the game's lines read again
+  }
+  return done;
+}
+// N64 songs read again after the reader learned their game's song table (#3675): Mario Party 2 and 3 came in as one song
+// over and over — the one left in the rip's memory. A stub without this readRev has not been looked at since; the
+// reader itself says whether a set needs it (sequenceOfSet's res.readRev: the revision that first read that kind of
+// table), so no game is named here and every other N64 album is only marked. From the chip files kept for chip audio,
+// one song a turn, never beside an import. A song read again gets its new notes, tempo, length and loop note, its
+// measured loudness is forgotten and its effect verdict asked again; its key, title, place, composer, his own marks,
+// annotations and lists stay. The stub is written last, so a song cut short is read again. → how many songs changed.
+export const IMP_READ_REV = 1;
+export async function impReaderBackfill() {
+  const stubOf = k => { try { return JSON.parse(songLS.getItem(draftStoreKey(k)) || "null"); } catch (err) { return null; } };
+  const due = d => !!d && !!d.capture && !(d.readRev >= IMP_READ_REV);
+  const busy = () => impRunning() || !!jobsFind("capture", null, true);
+  const mark = k => { const d = stubOf(k); if (due(d)) songLS.setItem(draftStoreKey(k), JSON.stringify({...d, readRev: IMP_READ_REV})); };
+  const dirs = {};
+  for (const k of importDraftKeys()) if ((k.startsWith("albums/" + CONSOLE_OF.usf + "/") || k.startsWith("albums/imports/")) && due(stubOf(k))) { const f = folderOf(k); (dirs[f] = dirs[f] || []).push(k); }
+  let done = 0;
+  for (const [dir, keys] of Object.entries(dirs)) {
+    if (busy()) return done;
+    await yieldTask();
+    const slug = dir.replace(/\/$/, "").split("/").pop(), baseOf = k => k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, "");
+    let rec = null; try { rec = await idbNsfGet(slug); } catch (err) { rec = null; }
+    if (!rec || rec.chip !== "usf" || !rec.libs) continue; // no files kept: a re-import reads it right
+    let M = null; try { M = await chipModules("usf"); } catch (err) { return done; }
+    const sess = {chip: "usf", M, libs: Object.fromEntries(Object.entries(rec.libs).map(([name, bytes]) => [name, {name, bytes}]))};
+    const songs = keys.map(k => ({k, base: baseOf(k)})).map(x => ({...x, tr: rec.tracks && rec.tracks[x.base]})).filter(x => x.tr && x.tr.bytes);
+    // one song the reader can read says what kind of set this is
+    let rev = null;
+    for (const x of songs.slice(0, 4)) {
+      try { rev = M.sequenceOfSet(M.loadUSF([{name: x.base + ".miniusf", bytes: x.tr.bytes}, ...Object.values(sess.libs)])).res.readRev || 0; break; } catch (err) { /* the next one */ }
+    }
+    try {
+      if (!rev) { for (const x of songs) mark(x.k); continue; }
+      for (const {k, base, tr} of songs) {
+        if (busy()) return done;
+        let cap = null;
+        const fileName = base + ".miniusf", abort = () => busy();
+        try {
+          const w = await capWorkerCapture(sess, {bytes: tr.bytes, fileName, slot: 1, secs: 0}, () => {}, abort);
+          cap = w ? w.cap : await CHIPS.usf.capture(M, await CHIPS.usf.parseAsync(M)(tr.bytes, fileName), 0, null, sess);
+        } catch (err) {
+          if (busy()) return done;
+          logDebug("read again: " + k + " kept as it was (" + (err && err.message || err) + ")");
+          mark(k); continue;
+        }
+        if (!cap) { mark(k); continue; }
+        const parsed = parseMidi(cap.bytes.buffer, {trust: true}), tracks = impDraftTracks(parsed);
+        const now = await draftRead(k); // as it is now: a song deleted or imported again meanwhile is left alone
+        if (busy()) return done;
+        if (!due(now)) continue;
+        if (tr.secs != null && Math.abs(cap.secs - tr.secs) < 0.005 && JSON.stringify(tracks) === JSON.stringify(now.tracks)) { mark(k); continue; }
+        // the capture's own loop note (its place is the old song's) goes; every other annotation stays
+        let anns = []; try { anns = JSON.parse(songLS.getItem("ff1roll-notes-" + k) || "[]"); } catch (err) { anns = null; }
+        if (Array.isArray(anns)) {
+          const at = anns.findIndex(n => n && /^loop: \d+(\.\d+)?$/.test(String(n.text || "")));
+          if (at >= 0) anns.splice(at, 1);
+          if (cap.loopAnchor) anns.unshift({b1: cap.loopAnchor[0], q1: cap.loopAnchor[1], b2: null, q2: null, text: "loop: " + cap.loopTarget[0] + "." + cap.loopTarget[1]});
+          if (anns.length) songLS.setItem("ff1roll-notes-" + k, JSON.stringify(anns)); else songLS.removeItem("ff1roll-notes-" + k);
+        }
+        songLS.removeItem(loudCacheSlot(k));
+        songLS.removeItem(loudCacheSlotOld(k)); // still read as a fallback: it measured the wrong song
+        await idbNsfPut(slug, null, {[base]: {...tr, secs: cap.secs}}, "usf");
+        const latest = await draftRead(k); // a title or a mark he changed while the files were saved stays; a deleted song stays gone
+        if (!due(latest)) continue;
+        const {effect, ...rest} = latest; // its verdict came from the wrong song's length (impEffectsBackfill gives it a new one)
+        if (!(await draftWriteMarked(k, {...rest, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], tempos: parsed.tempos, tracks, readRev: IMP_READ_REV}, true))) return done;
+        done++;
+        if (chip.key === k) { chip.key = null; updateChipBtn(); }
+        if (S.songKey === k) { // on screen: shown now, or once it stops (impSwapDue)
+          if (S.playing || play.waiting) S.impSwap = {from: k, to: k};
+          else { const fresh = await draftRead(k); if (fresh && S.songKey === k && !S.playing) openDraftDoc(fresh, k); }
+        }
+        await yieldTask();
+      }
+    } catch (err) { logDebug("read again: " + dir + " stopped (" + (err && err.message || err) + ") — next launch goes on"); return done; }
+    finally { if (S.capWorker && S.capWorker.sess === sess) capWorkerStop(); }
   }
   return done;
 }

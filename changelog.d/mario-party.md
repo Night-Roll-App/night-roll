@@ -1,0 +1,2 @@
+- Retro Player: Mario Party 2 and 3 and Killer Instinct Gold play their own songs. Every song of these albums came in as the same one. Albums already on your device are read again by themselves after the update; your titles, marks and playlists stay.
+- Retro Player: an N64 game whose songs the app cannot tell apart yet (Turok) is refused with one plain sentence, instead of coming in as one song under every name.

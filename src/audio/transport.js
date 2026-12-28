@@ -33,7 +33,7 @@ import { metClick } from "./metronome.js";
 import { pickupBeats, pickupTicks } from "../model/grid.js";
 import { recOpenEnded } from "../model/song.js";
 import { applyLevels } from "./levels.js";
-import { loudApplyNext } from "./levels.js";
+import { levelsTick } from "./levels.js";
 import { chipStreamAdopt } from "./chip-stream.js";
 import { chipFillWait } from "./chip-stream.js";
 import { trackGain } from "./engine.js";
@@ -392,8 +392,7 @@ async function playInner(fromSec, opts, gen) {
     S.albumEndAbs = albumEndSec(S.loopSeg, tickToSec(S.song, S.songEndTick), hasMaterial && !!S.loopSeg.looped, S.albumRun.passes) - S.playOffset;
     if (Number.isFinite(opts.albumRemain)) S.albumEndAbs = opts.albumRemain; // a fill's hold resumes mid-pass: the song still ends where it would have
   }
-  loudApplyNext(); // a whole-song level held back from a mid-play adoption (audio/levels.js)
-  applyLevels(); // the song gain for what is about to sound (console / synth / clip), then every fader — audio/levels.js
+  applyLevels({resume: true}); // the song gain for what is about to sound (console / synth / clip), then every fader — audio/levels.js
   S.song.tracks.forEach((_, ti) => trackGain(ti)); // pre-create so gains exist before first event
   if (chip.kp && !chipKeepPitch()) chip.kp = null; // back at 100 % (or tape-style): the stretched chunks go, and chipSeamPump/chipStart take over again
   if (chipActive()) { if (chip.stream) chipStreamStart(fromSec); else if (chipKeepPitch()) chipKpStart(fromSec); else chipStart(fromSec); } // authentic audio rides the same transport; off 100 % with pitch kept, the whole render plays as stretched chunks (chip-pitch.js)
@@ -435,6 +434,7 @@ async function playInner(fromSec, opts, gen) {
     if (chip.stream && chip.stream.fill && chip.stream.filled && !chip.stream.adopting) chipStreamAdopt(); // a fill whose adoption waited (a seam, keep-pitch) takes it once allowed
     if (chip.stream) chipStreamPump(S.audio.currentTime); // first (docs/streamed-render-plan.md step 3): independent of schedEvents/loopSeg's note-scheduling below, and gated internally on `playing`/the open song, so it's safe even on a stray tick after stop()
     else if (chip.kp) chipKpPump(S.audio.currentTime); // the whole render as keep-pitch chunks (chip-pitch.js): the same shape, gated the same way
+    levelsTick(); // the song gain gliding up to its level (audio/levels.js)
     if (!S.playing) { clearInterval(S.schedTimer); return; } // a stopped transport schedules nothing, ends nothing
     if (spans && !chip.stream && chipActive()) chipSeamPump(S.audio.currentTime, document.hidden ? 8 : 0.6); // a seam over a whole console render: one source per pass (chip.js)
     const segLen = S.loopSeg.end - S.loopSeg.start;

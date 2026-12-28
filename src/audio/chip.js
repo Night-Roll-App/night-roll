@@ -24,7 +24,7 @@ import { seamPassStart } from "./seam.js";
 // (tools/nsf/apu-render.mjs) — one pulse wave changing pitch instead of an
 // oscillator per note, hardware envelopes, real noise. Available while the
 // import session that captured the current draft is still open.
-export const chip = {seamNext: 0, seamArmed: false, key: null, pcm: null, pcmRate: 0, buffers: null, buffersCtx: null, lead: 0, srcs: [], pan: null, stream: null, kp: null, kind: null, loud: null, pendingLoud: null, refusedKey: null, refused: new Set(), openAt: null, loudNext: null};
+export const chip = {seamNext: 0, seamArmed: false, key: null, pcm: null, pcmRate: 0, buffers: null, buffersCtx: null, lead: 0, srcs: [], pan: null, stream: null, kp: null, kind: null, loud: null, pendingLoud: null, refusedKey: null, refused: new Set(), openAt: null};
 // openAt: {key, t} — when the console voice was asked for (chipRenderAuto), for the first-sound line (chipLogWait)
 // kp: the keep-pitch session (audio/chip-pitch.js chipKpOpen) — non-null only
 // while the speed is off 100% with pitch kept: {key, rate, mode, cache, srcs,

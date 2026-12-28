@@ -114,8 +114,9 @@ export function fxMasterWire() {
     S.fxMaster.set(S.master, st);
   }
   if (!st || st.on === on) return;
-  if (on) { src.disconnect(S.audio.destination); src.connect(st.head); }
-  else { src.disconnect(st.head); src.connect(S.audio.destination); }
+  const out = src._out || S.audio.destination; // the output's ceiling when it plays live (engine.js masterChain)
+  if (on) { src.disconnect(out); src.connect(st.head); }
+  else { src.disconnect(st.head); src.connect(out); }
   st.on = on;
 }
 // the node whose output is what you hear: the ceiling when the limiter stage is on, else the master

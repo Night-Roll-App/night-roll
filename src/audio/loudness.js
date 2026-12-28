@@ -62,9 +62,16 @@ export function kWeights(fs) {
 // Integrated loudness: 400 ms blocks on a 100 ms hop, −70 LUFS absolute gate,
 // −10 LU relative gate. One pass, no copy of the signal (a 3-minute song on an iPad).
 export function measureLoudness(L, R, fs) {
-  const [s, h] = kWeights(fs), N = Math.min(L.length, R.length), hop = Math.max(1, Math.round(fs / 10));
+  const m = loudMeter(fs);
+  m.push(L, R);
+  return m.result();
+}
+// The same measurement fed a piece at a time (a stream's chunks, the worker's pass over a song too big to hold):
+// push(L, R) in order, result() at any point. It keeps ten numbers per second of song, never the sound.
+export function loudMeter(fs) {
+  const [s, h] = kWeights(fs), hop = Math.max(1, Math.round(fs / 10));
   const seg = [];
-  let peak = 0, acc = 0, cnt = 0;
+  let peak = 0, acc = 0, cnt = 0, frames = 0;
   const st = new Float64Array(16); // per side: shelf x1 x2 y1 y2, hp x1 x2 y1 y2 → [0..7] L, [8..15] R
   const step = (x, o) => {
     const y1 = s[0] * x + s[1] * st[o] + s[2] * st[o + 1] - s[3] * st[o + 2] - s[4] * st[o + 3];
@@ -73,26 +80,48 @@ export function measureLoudness(L, R, fs) {
     st[o + 5] = st[o + 4]; st[o + 4] = y1; st[o + 7] = st[o + 6]; st[o + 6] = y2;
     return y2;
   };
-  for (let i = 0; i < N; i++) {
-    const l = L[i], r = R[i];
-    const al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
-    if (al > peak) peak = al;
-    if (ar > peak) peak = ar;
-    const kl = step(l, 0), kr = step(r, 8);
-    acc += kl * kl + kr * kr;
-    if (++cnt === hop) { seg.push(acc / hop); acc = 0; cnt = 0; }
+  function push(L, R) {
+    const N = Math.min(L.length, R.length);
+    for (let i = 0; i < N; i++) {
+      const l = L[i], r = R[i];
+      const al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
+      if (al > peak) peak = al;
+      if (ar > peak) peak = ar;
+      const kl = step(l, 0), kr = step(r, 8);
+      acc += kl * kl + kr * kr;
+      if (++cnt === hop) { seg.push(acc / hop); acc = 0; cnt = 0; }
+    }
+    frames += N;
   }
-  const blocks = [];
-  for (let i = 0; i + 4 <= seg.length; i++) blocks.push((seg[i] + seg[i + 1] + seg[i + 2] + seg[i + 3]) / 4);
-  const ld = z => -0.691 + 10 * Math.log10(z);
-  const g1 = blocks.filter(z => z > 0 && ld(z) > -70);
-  let lufs = -Infinity;
-  if (g1.length) {
-    const rel = ld(g1.reduce((a, b) => a + b, 0) / g1.length) - 10;
-    const g2 = g1.filter(z => ld(z) > rel);
-    lufs = ld(g2.reduce((a, b) => a + b, 0) / g2.length);
+  function result() {
+    const blocks = [];
+    for (let i = 0; i + 4 <= seg.length; i++) blocks.push((seg[i] + seg[i + 1] + seg[i + 2] + seg[i + 3]) / 4);
+    const ld = z => -0.691 + 10 * Math.log10(z);
+    const g1 = blocks.filter(z => z > 0 && ld(z) > -70);
+    let lufs = -Infinity;
+    if (g1.length) {
+      const rel = ld(g1.reduce((a, b) => a + b, 0) / g1.length) - 10;
+      const g2 = g1.filter(z => ld(z) > rel);
+      lufs = ld(g2.reduce((a, b) => a + b, 0) / g2.length);
+    }
+    return {lufs: round1(lufs), peak: round1(linToDb(peak))};
   }
-  return {lufs: round1(lufs), peak: round1(linToDb(peak))};
+  return {push, result, secs: () => frames / fs};
+}
+// The loudest 400 ms of a render (LUFS, near enough): one sample in LOUD_PEEK_STEP, unweighted, so it costs almost
+// nothing. The guard against a wrong stored level (audio/levels.js): every sound is peeked at before it plays.
+export const LOUD_PEEK_STEP = 8;
+export function loudestPart(tracks, fs) {
+  const list = Object.values(tracks).filter(Boolean), W = Math.max(1, Math.round(fs / 5 / LOUD_PEEK_STEP));
+  let len = 0; for (const v of list) len = Math.max(len, v.l ? v.l.length : v.length);
+  let best = 0, prev = -1, acc = 0, cnt = 0;
+  for (let i = 0; i < len; i += LOUD_PEEK_STEP) {
+    let l = 0, r = 0;
+    for (const v of list) { if (v.l) { if (i < v.l.length) { l += v.l[i]; r += v.r[i]; } } else if (i < v.length) { const x = v[i] * Math.SQRT1_2; l += x; r += x; } }
+    acc += l * l + r * r;
+    if (++cnt === W) { const e = acc / W; if (prev >= 0) best = Math.max(best, (prev + e) / 2); prev = e; acc = 0; cnt = 0; }
+  }
+  return best > 0 ? -0.691 + 10 * Math.log10(best) : -Infinity;
 }
 
 // The console render mixed the way the app's graph mixes it, at unity: a mono

@@ -195,7 +195,9 @@ export const S = {
   ntypeGuess: null, // {timer, from: the text a guess moved out of the text box}
   spanTapAt: 0, // the last tap inside the ruler span — a second within 350 ms deletes it (Josh #150)
   masterVol: 1,
-  levels: null, // audio/levels.js applyLevels: {console, synth, chipTracks: Set of ti} — linear gains for the song playing (null: no song gain yet, synth at SYNTH_LEVEL)
+  levelHeard: null, // {key, db}: the song gain the ear had last (audio/levels.js: the same song never comes back louder at once)
+  volLog: {on: false, lines: [], tap: null, tapOf: null, buf: null, cur: null, secs: [], recent: [], timer: null}, // the volume record (audio/volume-log.js), on only when a dev shell reads it
+  levels: null, // audio/levels.js applyLevels: {console, synth, chipTracks: Set of ti, gainDb, targetDb (above gainDb while it glides up), matchDb, src, key, at} — linear gains for the song playing (null: no song gain yet, synth at SYNTH_LEVEL)
   limiter: null, // the master's safety-net DynamicsCompressor (engine.js masterChain)
   clockProbe: null,
   wakeInFlight: false,

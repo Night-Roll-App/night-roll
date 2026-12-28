@@ -2696,7 +2696,8 @@ sections are these modules now.
 - `audio/bounce.js` — Download audio: wav encode, offline render (step 8, 2026-10-03): `wavEncode`, `audioBufferToWav`, and `deliverAudioFile` (the native-share/browser-download dispatcher) — plus `midiBase64` (unlisted by the plan; it's a general chunked-base64 helper, not MIDI-specific per its own comment, but `deliverAudioFile` needed it and its OTHER callers, scattered across MIDI/SF2/audio-clip code still in app.js, can import it back down from audio/, same safe direction as `ghHeaders` above). **`offlineWaitForAssets`, `renderSongOffline`, and `recordRealtimeAudio` — the actual offline-bounce and real-time-fallback entry points — did NOT move**: `offlineWaitForAssets` calls `audioEnsureFile`/`stretchEnsureAll` (clips.js's own blocked pair, above); `renderSongOffline` calls `stop()` and `scheduleNote()` (both still blocked, audio/transport.js step 7 + audio/voices.js above); `recordRealtimeAudio` calls `setInfo`/`stop`/`play` directly. All three stayed in app.js at that step; they are in audio/bounce.js now, and the `#filedlaudio` click handler is in session/export-audio.js.
 - `audio/loudness.js` — the loudness model (2026-10-07, "Audio gain stages" below): pure, no imports — BS.1770 `measureLoudness`, `loudMix` (a render mixed the way the graph mixes it), `songGainDb`, `synthMatchDb`/`SYNTH_MATCH_DB`, `SYNTH_LEVEL`/`AUDITION_LEVEL`, `migrateMasterVol`, `loudFileHash`. tools/measure-loudness.mjs imports it straight from Node, so a stored measurement and an in-app one are the same function.
 - `audio/fx.js` — Mixer effects (night-roll#62, docs/plans/2026-12-21-mixer-fx.md): per-track 3-band EQ and reverb send (`fxTrackWire`, nodes on `tg._fx`), the master limiter stage (`fxMasterWire`, `S.fxMaster`), `fxSync` (updateTrackGains' last line), `fxOut` (the recorder's tap), `bounceTailSec`, `fxApplies` (a song you own). Nothing is built while every value is at its default.
-- `audio/levels.js` — the song gain at playback (2026-10-07): `applyLevels` (play() and the bounce call it; sets `S.levels`), `songLevels`, `chipSoundingTracks`, the in-app fallback `loudForRender` / `loudStreamChunk`, and the device cache (`loudCacheGet`/`loudCachePut`/`loudCacheSlot`).
+- `audio/levels.js` — the song gain at playback (2026-10-07): `applyLevels` (play() and the bounce call it; sets `S.levels`), `songLevels`, `chipSoundingTracks`, the mid-song moves `levelsRetarget` / `levelsTick`, the in-app measurement `loudForRender` / `loudStreamOpen` / `loudStreamChunk` / `loudStreamWhole`, and the device cache (`loudCacheGet`/`loudCachePut`/`loudCacheSlot`).
+- `audio/volume-log.js` — the volume record (2026-12-28, "Audio gain stages" below): `window.nrVolumeLog`, read by Retro Dev into Documents/volume.log.
 - **Phase 2 step 4c (2026-10-04) finishes the three audio entries above** — every "did NOT move / still blocked" clause in `audio/transport.js`'s, `audio/voices.js`'s and `audio/clips.js`'s step-7/8 entries is stale now. `audio/transport.js` holds the transport proper: `play`, `stop`, the play gate (`playGate`/`playGateKick`/`playGateTick`/`playGateActive`/`playGateWait`, `gatePending`, `PLAY_GATE_GRACE`/`PLAY_GATE_MAX`), `albumStrip`, `buildSchedule`, `playSec`, `currentLoop`. `audio/voices.js` holds voice ORCHESTRATION too: `scheduleNote`/`previewNote`, the sampled/game/SF2 preload+wait (`sfPreloadForSong`/`sfWaitForSong`/`gamePreloadForSong`/`gameWaitForSong`/`gamePreloadTokens`), `gameVoicesInSong`/`sf2VoicesInSong`, `resolveGameVault`, and the instrument-library layer (`instLibrary`/`instSamples`/`instAlbums`/`INST_CHIPS`/`instFolder`/`instPlayer`/`instPlayerReady`/`instDecodeWav`/`sf2Font`/`sf2Bytes`/`sf2Module`). `audio/clips.js` holds the clip APPLY side: `scheduleClip`, `stretchEnsure`/`stretchEnsureAll`, `audioChaseNow`, `applyAudioDirs`, `audioEnsureFile`, `applyBeatMap`, `setSongTempo`. `audio/bounce.js` gained `renderSongOffline`/`offlineWaitForAssets` (the offline bounce — docs/split-plan.md §1's row, not the phase-2 table's transport guess). `model/catalog.js` gained `romanValue`/`titleSortKey`/`titleCompare` (album-title order, Roman numerals as numbers). The three audio files import each other (a layer-3 cycle, legal); what made it movable was steps 1/3/4b's ports — every upcall `play()`/`stop()` make (`setInfo`, `logDebug`/`logErr`, `updateChipBtn`, `srAnnounce`, `songTitleOf`, `albumAdvance`, `updateSubtitle`, `playbackFrame`, `draw`, `recFinish`) is a `hooks.js` forwarder. All verbatim; see docs/split-phase2-plan.md "Step 4c".
 - **Phase 2 step 5 (2026-10-04) — the model/gen rows are real now; the stale "did NOT move" clauses in `model/edits.js`, `model/selection.js`, `gen/drummer.js`, `gen/bassist.js`, `gen/analysis.js`, `model/versions.js` above are retired.** `model/edits.js`: `saveEdits`/`loadEdits`/`foldOldOverlay` (the 2026-10-02 SAFETY slice, verbatim) + `undoTrackAdd`. `model/selection.js`: `selEditApply` and every mutator — nudge/resize/quantize/split/join, copy/cut/paste(+annotations), insert/delete time (`closeGap`/`openGapShift`), `ridealongChordBands`/`transposeTrack`, `splitApply`/`deleteSelection`/`duplicateSelection(InPlace)`/`divideSelection`/`diatonicShift`/`removeDuplicateNotes`/`sweepStrandedClones`/`clearMultiSel` (left in app.js: `selectAllNotes`, the undo log's apply side). `model/versions.js`: the whole draft save/read path — `saveDraft`, `draftWrite`/`localDraftWrite`, `draftRead`/`localDraftTracks`, `retireOldOverlay`, `filesMirror`/`filesMirrorSoon`/`filesMirrorFor` (step 14 had parked these in ui/chrome.js and ui/sheets.js; `flushBackupNow` stays in ui/chrome.js). `model/rollnotes.js`: `isDirective`/`isCopyableAnno` (from render/roll.js), `setEndBQ`/`dropSupersededBy`/`dropLocalKeyAt`, and the `.notes.txt` dump `notesTxtFor` + `declaredTsForKey` (from sync/publish.js). `model/grid.js`: `snapBeat`. `theory/chords.js`: `transposeChordLabel`. `gen/analysis.js`: `scheduleAnalysisRecompute` + `adoptChordBand`/`adoptAllChords`/`adoptKeyRegion`. `gen/drummer.js`: `drGenerate`. `gen/bassist.js`: `bsGenerate`/`applyTake`. `audio/clips.js`: `moveClip`/`trimClip`/`splitSelectedClipAtCursor`. Four new `hooks.js` ports made this legal: `updateSongMeta` (bpm label; impl still in app.js), `lassoedAnnos` (ui/note-editor.js), `drumStep` and `annoInLasso` (render/roll.js) — the lasso's pixel geometry and the kit-lane row walk are the two things model code asks the view for. See docs/split-phase2-plan.md "Step 5".
 - `session/song.js` — song-lifecycle orchestration, layer 4 (phase 2 step 6, 2026-10-04): `finalizeNotesImpl` (the annotation resolver — bakes tempo/meter via model/rollnotes.js's `bakeTempos`/`bakeMeter`, re-applies track:/audio: directives, preloads voices, redraws the chip bar; `finalizeNotes` the port stays in hooks.js), `loadNotes`, `loadSong`/`loadSongInner`/`setSong`, `openDraft`/`openDraftDoc`, `fitViewImpl`, `updateSongMetaImpl`, `rememberRecentSong`, `reflectSongURL`. Being layer 4 it imports same-layer bodies directly (`setInfoImpl as setInfo` from ui/chrome.js etc.) rather than through ports — check.mjs rule 10 insists.
@@ -5720,7 +5721,7 @@ The chain, in order (src/audio/engine.js):
 | pan | `trackPanners[ti]` | unchanged |
 | **track level** | `trackGains[ti]._level` (rides on the gain node like `_send`, so a reorder carries it) — `trackLevelVal(ti)` | console track: the song gain; synth track: the song gain + the console's synth match; **audio (clip) track: 1** |
 | master | `S.master` | `S.masterVol` — **100% = 0 dB** (the Mixer master strip; the top bar's 🔊 when View › Display › Volume slider is on) |
-| limiter | `S.limiter` (`masterChain`) | DynamicsCompressor, threshold −1 dB, ratio 20, attack 1 ms, release 100 ms — a safety net for stacked fader boosts and unmeasured paths only |
+| limiter | `S.limiter` (`masterChain`) | DynamicsCompressor, threshold −1 dB, ratio 20, attack 1 ms, release 100 ms — a safety net for stacked fader boosts and unmeasured paths only; live playback adds a ceiling after it (`OUT_CEIL`) |
 
 - **Song gain** = `songGainDb({lufs, peak})`: up or down to **−16 LUFS** (BS.1770 integrated), never
   lifting the loudest sample past **−1 dBFS**, clamped to −12…+24 dB. A level change, not a
@@ -5728,10 +5729,23 @@ The chain, in order (src/audio/engine.js):
 - **Where the measurement comes from** (`chip.loud`, set when the render publishes —
   `chipPublish` → `loudForRender`): album.json `nsf.tracks[base].loud = {v, lufs, peak, synth}`
   (written by `tools/measure-loudness.mjs --apply --album <c>/<slug>`), else this device's cache
-  (`ff1roll-loud:<v>:<rip hash>:<n>` in localStorage — a measurement of a file, not song state),
+  (`ff1roll-loud:<v>w:<rip hash>:<n>` in the song store — a measurement of a file, not song state; "w": the whole
+  song. The older slots without it could hold the first 20 s only, and count for a register chip's fill alone),
   else measured from the render's own PCM before it becomes AudioBuffers (≈ tens of ms; logged as a
-  debug line). Stream mode has no whole render: the first ~20 s of chunks, in order, stand in, and
-  apply from the next ▶ (never mid-play).
+  debug line). A window session (PS1, PS2, N64 on a phone) has no whole render: the worker renders the song once more
+  for its level alone (`{measure}` → `{loud}`, tools/chip-worker.mjs `handleMeasure`: 1–5 s of work, once per song and
+  device), after the first window is served.
+- **The level never jumps** (to-do #3674; the first 20 s used to be stored as the song's level, so a quiet opening
+  lifted the song by up to 13 dB at the next ▶ and up to 18 dB after a pause). Three rules in levels.js: (1) a part of
+  a song never raises it — until the whole song is measured the gain is ≤ 0 dB (the blind test: ≤ 8); (2) while a song
+  sounds, its gain rises only by gliding, 0.5 dB a second (`levelsTick`), and a pause, seek or hold goes on from the
+  level the ear had (`S.levelHeard`); down is at once, over 0.3 s; (3) every chunk or render is peeked at before it
+  plays (`loudestPart`), and a stored level that would put its loudest 400 ms over `LOUD_GUARD` (−6 LUFS; right levels
+  reach −9 at most in 92 measured songs) is dropped and measured again. After the limiter a live-only ceiling (`OUT_CEIL`, −0.26 dBFS): the
+  compressor alone lets a signal 24 dB too loud out over full scale.
+- **The volume record** (`audio/volume-log.js`): per play the level and its source, every change with its reason, the
+  loudest output of each second; a sudden rise says `JUMP`. Off until something calls `window.nrVolumeLog()`: only
+  Retro Dev's shell does (Documents/volume.log, 1 MB + one old file). Nothing is sent anywhere.
 - **Synth match** (`synthMatchDb`): with `loud.synth` stored (the tool's synth model,
   tools/loudness-synth.mjs, on the published .mid), the synth plays at exactly the console voice's
   level — "Hear the MIDI" toggles without a jump. Without it, a per-console constant
@@ -10229,6 +10243,41 @@ not 0xFFFF): DKR's per-racer Player Select, island and Boulder Canyon castle
 variants; unmasking one changes its lazyusf2 render. Tests: "SDK sequence
 players in RAM…" (tests/n64-rare.test.mjs, the deciding bytes); "DK64 (real
 rip): the sequence players pick the song…" (tests/n64-real.test.mjs).
+
+## N64: a song driver with one row per song (Mario Party 2 and 3, 2026-12-28, #3675)
+
+Both albums came in as one song 81 and 83 times. The rips' files each set one register (a0 at the parked PC:
+MP2 0x80010E7C, MP3 0x8004A520 → 0x8000332C); the reader knew no table for it and fell back to `miniRamSequence`,
+the one song still in memory. Read from those play functions: Hudson's driver over the SDK player keeps a struct
+`{players*, rows*, bank sets*}` and 16-byte rows `{u8 player, u8 volume, u8 bank, s8 bank set, u32, u32 ROM, u32 size}`,
+the plain ALCSeq at ROM, the bank an index into one B1 file of 52 / 54 banks.
+
+- `findSongRows(ram)` finds it by shape (no game named; asked last, after the three older tables); `argA0` is the
+  row. The song a player already holds is not read from ROM again, so the rip has it only in the player's buffer
+  (`buffers`: MP2 Pirate Land, MP3 Select File). The row names the bank (`banksOfFile`; `pickBank` guesses only where
+  nothing names one) and the player volume (`res.songVolume`, the render's level).
+- These players hold chanMask 0x00FF while channels 8..15 sound: the mask is not applied here.
+- **Refusal** (`picksByNumber` + `sameAsLibrary`): no table, a file that sets a small number in a0..a3, and the
+  memory's song the library's own → "this game picks its songs in a way the app cannot read yet, so this song was
+  left out". So is a file that sets nothing while the library is
+  parked at a call that takes a number (`usesA0`: the code at the saved PC still reads a0). A set of an unknown driver
+  now makes no album instead of one song under every name. Turok (15 files, one song before) is refused: its songs
+  are RNC-packed behind the game's own cache, not read yet.
+- **Killer Instinct Gold** had the same fault (47 files, one song). Its table is the SDK's 'S1' file, which
+  `findSeqFileInRam` refused because the rip keeps one of its 48 songs whole; a trimmed song (90 % there) that reads
+  with notes now counts. A song missing from ROM is the one in memory of its exact size; written silence of over
+  30 s after a jingle's last note is not its length. All 47 checked against the same trace.
+- **Truth**: lazyusf2 (derselbst's copy; mupen64plus code, GPL-2; a test tool only, outside the repo), the driver's own voices
+  read from RDRAM while it plays: song id, bank address, every note-on (channel, key, velocity, sound). All 164 files:
+  right song, right bank; the game's note-ons are ours but for 17 of 177,457, the same sample for 532,645 of 532,651.
+  Our extra 4,700 are repeats inside one audio frame, which the trace cannot see.
+- `SparseImage.write` appends a chunk that lies after the last one: a song loads in 0.4 s, was 5 s.
+- **Songs already on a device**: `impReaderBackfill` (capture.js, after the credits at launch). The reader says which
+  sets an older one read wrong (`res.readRev`); their songs are captured again from the kept files, one a turn, and
+  the stub gets `readRev`. Notes, tempo, length, loop note, loudness and effect verdict are new; key, title, place,
+  composer, marks, annotations and lists stay. Other N64 albums are only marked.
+
+Tests: "song rows…", "no table found…", "the SDK sequence file in RAM…", "songs an older reader read wrong…" (tests/n64-rare.test.mjs, made-up songs).
 
 ## PS1 capture v2 — glide links, slide bends, levels, programs, reverb, pan fades (2026-10-07)
 

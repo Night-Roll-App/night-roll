@@ -9,7 +9,7 @@
 // is the one RAM word the mini itself overrides. Browser-clean: typed
 // arrays only, no Node imports (the inflater is here because the app's
 // capture is synchronous and DecompressionStream is not).
-import { rdramOf, PJ64_RDRAM } from "./usf.mjs";
+import { rdramOf, PJ64_RDRAM, SparseImage } from "./usf.mjs";
 import { decodeLiA1, miniSequenceId, miniOverrideWords, miniOverrideRegs } from "./ead-usf.mjs";
 export { miniOverrideWords, miniOverrideRegs };
 import { TICKS_PER_BEAT } from "./constants.mjs";
@@ -452,7 +452,7 @@ export function findSeqFileInRam(ram, rom) {
       const count = ram.u16(p + 2);
       if (count < 3 || count > 1024) continue;
       const entries = [];
-      let parsed = 0, bad = 0;
+      let parsed = 0, bad = 0, part = 0;
       for (let i = 0; i < count; i++) {
         const q = p + 4 + i * 8;
         if (ram.coverage(q, 8) < 1) { entries.push(null); continue; }
@@ -461,11 +461,69 @@ export function findSeqFileInRam(ram, rom) {
         const coverage = rom.coverage(at, len);
         entries.push({id: i, rom: at, size: len, packed: len, coverage, magic: is1172(rom.read(at, 2))});
         if (coverage === 1 && parsed < 3) { try { const b = rom.read(at, len); parseCSeq(is1172(b) ? decompress1172(b) : b); parsed++; } catch { bad++; } }
+        // a song the rip trimmed (words nobody read, zeros mostly: Killer Instinct Gold keeps one whole song of its
+        // 48) counts when what is there still reads as a song with notes; one that does not says nothing
+        else if (coverage >= 0.9 && coverage < 1 && part < 3) { try { if (parseCSeq(rom.read(at, len)).tracks.some(t => t && t.events.some(ev => ev.type === "note"))) part++; } catch { /* trimmed too far */ } }
       }
-      if (parsed >= 3 && bad <= count / 4) return {kind: "S1", at: p, count, entries};
+      if (parsed + part >= 3 && bad <= count / 4) return {kind: "S1", at: p, count, entries, ...(parsed < 3 ? {trimmed: true} : {})};
     }
   }
   return null;
+}
+
+// A song driver on top of the SDK player that keeps one 16-byte row per song (Hudson's: Mario Party 2
+// and 3; read from their play functions, 0x80010E7C and 0x8000332C):
+//   +0 u8 player (low nibble; high nibble: fade the other player out)   +1 u8 volume 0..127
+//   +2 u8 bank (an index into the B1 file's bankArray)   +3 s8 bank set   +4 u32 (0x07000000; absent for jingles)
+//   +8 u32 ROM address of the plain ALCSeq   +12 u32 its size
+// The bank sets {u32 ctlRom, ctlSize, tblRom, tblSize} follow the last row, and the driver's own struct
+// starts {players*, rows*, bank sets*}; a player is 52 bytes: +0 its ALCSPlayer*, +4 the song buffer*, +8 the
+// B1 file* it plays from, +0x18 s16 the song in that buffer (asked for again, it is not read from ROM again:
+// the rip then holds it only there), +0x2d the loaded bank set. The play call takes the row's number in a0. Found by shape: that struct whose first
+// three words point into RAM with the rows ending exactly where the bank sets start, every row the rip holds
+// passing the field ranges, songs in ROM never overlapping, and the first player's bank word at a 'B1' file.
+// Returns {kind: "rows", at, count, entries, bankFile, bankSet, buffers: Map(song id → RAM address)} or null.
+const SONG_ROW = 16, SONG_ROWS = new WeakMap();
+export function findSongRows(ram) {
+  const hit = SONG_ROWS.get(ram); // one scan per image: the bank list asks again
+  if (hit && hit.of === ram.ranges && hit.n === ram.ranges.length) return hit.rows;
+  let found = null;
+  scan: for (const r of ram.runs()) {
+    for (let p = (r.offset + 3) & ~3; p + 12 <= r.offset + r.length; p += 4) {
+      const a = ram.u32(p), b = ram.u32(p + 4), c = ram.u32(p + 8);
+      if (!kseg0(a) || !kseg0(b) || !kseg0(c) || (a | b | c) & 3 || c <= b || (c - b) % SONG_ROW) continue;
+      const count = (c - b) / SONG_ROW, at = b & 0x1FFFFFFF, sets = c & 0x1FFFFFFF, player = a & 0x1FFFFFFF;
+      if (count < 3 || count > 1024 || ram.coverage(sets, 16) < 1 || ram.coverage(player + 8, 4) < 1) continue;
+      const file = ram.u32(player + 8);
+      if (!kseg0(file) || ram.coverage(file & 0x1FFFFFFF, 4) < 1 || ram.u16(file & 0x1FFFFFFF) !== 0x4231) continue;
+      const entries = [], size = new Map();
+      let ok = true;
+      for (let i = 0; i < count && ok; i++) {
+        const q = at + i * SONG_ROW;
+        if (ram.coverage(q, 4) < 1 || ram.coverage(q + 8, 8) < 1) { entries.push(null); continue; }
+        const volume = ram.u8(q + 1), rom = ram.u32(q + 8), len = ram.u32(q + 12);
+        if ((ram.u8(q) & 15) > 3 || volume > 127 || rom < 0x1000 || rom >= 0x4000000 || rom & 1 || len < 0x44 || len > 0x40000) { ok = false; break; }
+        if (size.has(rom) && size.get(rom) !== len) { ok = false; break; }
+        size.set(rom, len);
+        entries.push({id: i, rom, size: len, packed: len, volume, bank: ram.u8(q + 2), bankSet: ram.u8(q + 3)});
+      }
+      if (!ok || size.size < 3) continue;
+      const songs = [...size].sort((x, y) => x[0] - y[0]);
+      if (songs.some(([x, n], i) => i + 1 < songs.length && x + n > songs[i + 1][0])) continue;
+      const loaded = ram.coverage(player + 0x2D, 1) === 1 ? ram.u8(player + 0x2D) : 0; // the bank set in memory (an absent byte is a 0)
+      const buffers = new Map();
+      for (let k = 0; k < 4; k++) {
+        const q = player + 52 * k, w = o => ram.coverage(q + o, 4) === 1 ? ram.u32(q + o) : 0;
+        if (!kseg0(w(0)) || !kseg0(w(4)) || !kseg0(w(8))) break;
+        const song = ram.coverage(q + 0x18, 2) === 1 ? ram.u16(q + 0x18) : null;
+        if (song != null && song < count && !buffers.has(song)) buffers.set(song, w(4) & 0x1FFFFFFF);
+      }
+      found = {kind: "rows", at, count, entries, bankFile: file & 0x1FFFFFFF, bankSet: loaded, buffers};
+      break scan;
+    }
+  }
+  SONG_ROWS.set(ram, {of: ram.ranges, n: ram.ranges.length, rows: found});
+  return found;
 }
 
 // Banjo-Kazooie keeps its songs as sized 1172 blocks among the game's assets,
@@ -639,6 +697,36 @@ export function miniRamSequence(set, ram) {
   return {...ranked[0], how: ranked[0].written ? "written" : "first", player: null};
 }
 
+// A mini that hands the game a small number in an argument register, in a set where no song table was found: the
+// number names the song and nothing here can read it. When the song left in memory is then the library's own, every
+// file of the set would come in as that one song (Mario Party 2 and 3 did, 81 and 83 times over: #3675).
+// A file that sets nothing at all plays the number in the library's own call, just as unread (Turok's Ruins) — when
+// the library is parked at such a call: the code there still uses a0 (Donkey Kong 64's is parked in an interrupt).
+const picksByNumber = set => miniOverrideRegs(set).some(g => g.reg >= 4 && g.reg <= 7 && g.value < 0x400)
+  || (!((set.top && set.top.state) || []).length && argA0(set) > 0 && argA0(set) < 0x400 && usesA0(set));
+// does the code at the saved PC read a0, or call on with it, before anything sets it?
+function usesA0(set) {
+  const {ram} = rdramOf(set.state), b = set.state.read(0x4C, 4);
+  let pc = ((b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0) & 0x1FFFFFFF;
+  for (let i = 0; i < 48 && ram.coverage(pc, 4) === 1; i++, pc += 4) {
+    const w = ram.u32(pc), op = w >>> 26, rs = (w >>> 21) & 31, rt = (w >>> 16) & 31, rd = (w >>> 11) & 31, fn = w & 63;
+    if (op === 3) return true; // jal
+    if (op === 0 ? (fn === 8 || fn === 9 ? false : rs === 4 || rt === 4) : op !== 2 && op !== 15 && (rs === 4 || (rt === 4 && (op === 4 || op === 5 || op === 20 || op === 21 || (op >= 40 && op < 48))))) return true;
+    if (op === 2 || (op === 0 && fn === 8)) return false; // jumps away
+    if (op === 0 ? rd === 4 : rt === 4 && ((op >= 8 && op < 16) || (op >= 32 && op < 40))) return false; // sets it
+  }
+  return false;
+}
+function sameAsLibrary(set, own) {
+  const st = new SparseImage();
+  for (const l of set.libs || []) for (const c of l.state || []) st.write(c.offset, c.bytes);
+  let lib = null; try { lib = miniRamSequence({state: st, tags: set.tags, top: {state: []}}, rdramOf(st).ram); } catch { return false; }
+  return !!lib && lib.addr === own.addr && lib.size === own.size && (lib.player ? lib.player.mask : null) === (own.player ? own.player.mask : null);
+}
+
+// a0 of the call the rip is parked at: the mini's own, or the library's where the mini leaves it alone (an absent register is a 0)
+function argA0(set) { const b = set.state.read(0x50 + 8 * 4, 4); return (b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0; }
+
 // The channels a sequence player's chanMask silences, of those the song plays (bit k = MIDI
 // channel k: lazyusf2 with one Tag Barrel's state and another's mask renders the other).
 // None when the mask is unknown, full, or would silence everything.
@@ -665,6 +753,7 @@ export function miniRareTrack(set, table, rule = null) {
   // a mini that overrides nothing plays the lib's own value, which only the manifest can point at
   // (GoldenEye's Bunker 1: the word itself; Banjo-Kazooie's beta: the li-a1 there; Diddy Kong Racing: a register)
   if (rule && rule.kind === "ram" && ram.coverage(rule.addr, 4) === 1) { const w = ram.u32(rule.addr), li = decodeLiA1(w); return li != null ? li : w; }
+  if (!rule && !words.length && table.kind === "S1") { const v = argA0(set); if (v < table.count) return v; } // the SDK file's players take the number in a0; the library's own is this file's
   if (rule && rule.kind === "reg") { const b = set.state.read(0x50 + 8 * rule.reg, 4), v = (b[0] | (b[1] << 8) | (b[2] << 16) | (b[3] << 24)) >>> 0; if (v < table.count) return v; }
   return null;
 }
@@ -710,6 +799,26 @@ export function findRareBankFile(ram) {
   return out;
 }
 
+// The banks of a big 'B1' file (more than findRareBankFile's 16, or one the rip keeps only the played
+// banks of): the header and every pointer of its bankArray present, ascending, in RAM; a bank whose own
+// header the game never read is left out. {at, fileAt, index} each, `index` = its place in the file.
+export function banksOfFile(ram, at) {
+  if (ram.coverage(at, 4) < 1 || ram.u16(at) !== 0x4231) return [];
+  const count = ram.u16(at + 2), out = [];
+  if (count < 1 || count > 256) return [];
+  let prev = 0;
+  for (let i = 0; i < count; i++) {
+    if (ram.coverage(at + 4 + i * 4, 4) < 1) continue;
+    const v = ram.u32(at + 4 + i * 4), b = v & 0x1FFFFFFF;
+    if ((v >>> 24) !== 0x80 || v <= prev) return [];
+    prev = v;
+    if (ram.coverage(b, 8) < 1) continue;
+    const instCount = ram.u16(b), sampleRate = ram.u32(b + 4);
+    if (instCount >= 1 && instCount <= 256 && sampleRate >= 4000 && sampleRate <= 96000) out.push({at: b, instCount, sampleRate, fileAt: at, index: i, how: "file"});
+  }
+  return out;
+}
+
 // Every ALBank in RAM, with or without its file header: the 'B1' file's
 // banks, plus any struct of the bank's own shape — {u16 instCount 1..256;
 // u8 flags ≤ 3; u8 0; u32 sampleRate 8000..48000; percussion 0 or a RAM
@@ -740,8 +849,12 @@ export function findRareBanks(ram) {
       found.set(p, {at: p, instCount: n, sampleRate: rate, fileAt: null, how: "shape"});
     }
   }
-  // header-found banks first (a file header is certain; a shape match is a guess), each group by address
-  return [...found.values()].sort((a, b) => (a.how === "B1" ? 0 : 1) - (b.how === "B1" ? 0 : 1) || a.at - b.at);
+  // the rest of a file too big for findRareBankFile, one bank per song (a song-row game's: findSongRows)
+  const rows = findSongRows(ram);
+  if (rows && rows.bankFile != null) for (const b of banksOfFile(ram, rows.bankFile)) if (!found.has(b.at)) found.set(b.at, b);
+  // header-found banks first (a file header is certain; a shape match is a guess), then the big file's, each group by address
+  const rank = b => b.how === "B1" ? 0 : b.how === "shape" ? 1 : 2;
+  return [...found.values()].sort((a, b) => rank(a) - rank(b) || a.at - b.at);
 }
 // the bank a song plays through: the one holding every program it names, else the biggest
 export function pickBank(banks, programs) {
@@ -980,38 +1093,51 @@ export function attachVoiceShapes(notes, bank, tempos) {
 
 // ---- the driver --------------------------------------------------------------
 // sequenceOfSet's fallback: the same shape it returns for EAD sets.
+const QUIET_TAIL = 30; // seconds of written silence after the last note that are not the song
 export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
   const {ram} = rdramOf(set.state);
   let id = null, e = null, cs = null, present = null, seqInfo = null, table = null;
   let own = null;
-  table = findMusicTable(ram, set.rom) || findAssetSongTable(ram, set.rom) || findSeqFileInRam(ram, set.rom);
+  table = findMusicTable(ram, set.rom) || findAssetSongTable(ram, set.rom) || findSeqFileInRam(ram, set.rom) || findSongRows(ram);
+  const rows = table && table.kind === "rows" ? table : null;
+  if (rows) for (const x of rows.entries) if (x) { x.coverage = set.rom.coverage(x.rom, x.size); x.magic = false; }
   if (!table) {
     own = miniRamSequence(set, ram); // no table: the song the game had unpacked into RAM (Donkey Kong 64)
     if (!own) throw new Error("no Rare music table and no unpacked song in this rip's memory — a driver Night Roll cannot read yet");
+    if (own.written === 0 && picksByNumber(set) && sameAsLibrary(set, own)) throw new Error("this game picks its songs in a way the app cannot read yet, so this song was left out");
     cs = own.cs; present = own.present;
     const got = own.present.reduce((n, x) => n + x, 0);
     seqInfo = {id: null, rom: null, ram: own.addr, size: own.size, unpacked: own.size, coverage: got / own.size};
   } else {
-    id = miniRareTrack(set, table, game && game.seqId);
+    id = rows ? argA0(set) : miniRareTrack(set, table, game && game.seqId);
     if (id == null) throw new Error("this mini does not say which of the game's " + table.count + " songs it plays");
     e = table.entries[id];
     if (!e) throw new Error(id < table.count ? "song " + id + " of the game's " + table.count + " is not in this rip (its ROM pages were never read: the mini may play sound effects only)" : "song " + id + " is past the game's table (" + table.count + " songs)");
+    // the song a player already holds is in its buffer, not in the ROM pages
+    // (a table that keeps no buffer's number: the one song in memory of exactly this song's size)
+    const lost = !rows && e.packed != null && e.coverage < 0.1 ? findRamSequences(ram).filter(s => e.size - s.size >= 0 && e.size - s.size < 8) : [];
+    const held = rows ? rows.buffers.get(id) : lost.length === 1 ? lost[0].addr : null, inRam = held != null && ram.coverage(held, e.size) > e.coverage;
+    const img = inRam ? ram : set.rom, at = inRam ? held : e.rom;
+    if (inRam) e.coverage = ram.coverage(held, e.size);
     if (e.coverage === 0) throw new Error("song " + id + "'s bytes are not in this rip's ROM pages");
     const packedLen = e.packed != null ? e.packed : Math.min(0x40000, set.rom.runs().filter(r => r.offset <= e.rom && e.rom < r.offset + r.length).map(r => r.offset + r.length - e.rom)[0] || 0);
     if (!packedLen) throw new Error("song " + id + "'s bytes are not in this rip's ROM pages");
-    const packed = set.rom.read(e.rom, packedLen);
+    const packed = img.read(at, packedLen);
     present = new Uint8Array(packedLen);
-    for (let i = 0; i < packedLen; i++) present[i] = set.rom.coverage(e.rom + i, 1) ? 1 : 0;
+    for (let i = 0; i < packedLen; i++) present[i] = img.coverage(at + i, 1) ? 1 : 0;
     // a packed song needs every byte (DEFLATE); a plain one plays what the rip kept (bytes the
     // game never read while the rip ran: a tail past the loop, a branch not taken)
     if (e.packed != null && e.coverage < 1 && is1172(packed)) throw new Error("song " + id + ": only " + Math.floor(e.coverage * 100) + "% of its bytes are in the rip");
     const bytes = is1172(packed) ? decompress1172(packed, e.packed != null && e.size !== e.packed ? e.size : 0) : packed; // an S1 file's songs may be plain
     try { cs = parseCSeq(bytes); } catch (err) { if (e.coverage < 1) throw new Error("song " + id + ": only " + Math.floor(e.coverage * 100) + "% of its bytes are in the rip, and what is there does not read (" + err.message + ")"); throw err; }
-    seqInfo = {id, rom: e.rom, size: e.packed != null ? e.packed : packedLen, unpacked: e.size, coverage: e.coverage};
+    seqInfo = {id, rom: inRam ? null : e.rom, ...(inRam ? {ram: held} : {}), size: e.packed != null ? e.packed : packedLen, unpacked: e.size, coverage: e.coverage};
   }
   const banks = findRareBanks(ram);
   const programs = [...new Set(cs.tracks.filter(t => t).flatMap(t => t.events.filter(ev => ev.type === "program").map(ev => ev.program)))];
-  const bankIndex = pickBank(banks, programs);
+  // a row names its bank; anything else is guessed from the programs
+  const rowBank = rows ? banksOfFile(ram, rows.bankFile).find(b => b.index === e.bank) : null;
+  if (rows && (!rowBank || e.bankSet !== rows.bankSet)) throw new Error("this song's instruments (bank " + e.bank + ") are not in the file");
+  const bankIndex = rowBank ? banks.findIndex(b => b.at === rowBank.at) : pickBank(banks, programs);
   const bank = bankIndex >= 0 ? readRareBank(ram, set.rom, banks[bankIndex].at) : null;
   const res = cseqNotes(cs, {maxSeconds, bendRangeOf: p => { const i = bank && bank.instrument(p); return i ? i.bendRange : 200; }});
   if (e && e.coverage < 1 && !is1172(set.rom.read(e.rom, 2))) res.warnings.push(Math.round((1 - e.coverage) * e.packed) + " of the song's " + e.packed + " bytes are not in the rip (the game never read them while it was ripped); the roll plays what is there");
@@ -1022,11 +1148,21 @@ export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
   if (own && own.how === "first" && own.of > 1) res.warnings.push("CHECK BY EAR: no sequence player in the rip's memory plays or queues any of its " + own.of + " songs, and this mini writes none of them; the roll is the first (0x" + own.addr.toString(16) + "), the library's own — a mini of sound effects looks the same");
   else if (own && own.how === "written" && own.of > 1) res.warnings.push("CHECK BY EAR: no sequence player in the rip's memory plays or queues any of its " + own.of + " songs; the roll is the one this mini writes most of (0x" + own.addr.toString(16) + ")");
   else if (own && own.among > 1) res.warnings.push(own.among + " songs " + own.how + " in the rip's memory; the roll is the one whose length is nearest the tag's (0x" + own.addr.toString(16) + ")");
+  // a jingle whose tracks end long after its last note (Killer Instinct Gold's finales: 4 s of music, 2 min of nothing)
+  if (!res.loop && res.notes.length) {
+    const last = Math.max(...res.notes.map(n => n.tick + n.dur));
+    if (res.seconds - tickSeconds(res.tempos, last) > QUIET_TAIL) { res.endTick = last; res.seconds = tickSeconds(res.tempos, last); }
+  }
   res.sequenceId = id; res.variation = 0; res.reverb = null; res.ducked = [];
+  if (rows) res.songVolume = e.volume / 127; // the row's player volume (alSeqpSetVol): the render's level
+  if (rows || (table && table.trimmed)) {
+    res.readRev = 1; // before reader revision 1 these sets were read as the one song left in memory: capture.js impReaderBackfill reads them again
+  }
   // the player's channel mask: the channels it silences leave the capture (DK64's Tag Barrels, one per Kong;
   // DKR's per-racer Player Select). A song from the table: only when one player in the rip carries a mask.
   let player = own ? own.player : null;
-  if (table) { const masked = findSeqPlayers(ram).filter(p => p.mask != null && p.mask !== 0xFFFF && p.mask !== 0); player = masked.length === 1 ? masked[0] : null; }
+  if (rows) player = null; // Mario Party's players hold the SDK's start value 0x00FF and channels 8..15 sound (its own note-ons, traced in lazyusf2)
+  else if (table) { const masked = findSeqPlayers(ram).filter(p => p.mask != null && p.mask !== 0xFFFF && p.mask !== 0); player = masked.length === 1 ? masked[0] : null; }
   const muted = maskedChannels(player, res.channels);
   if (muted.length) {
     res.ducked = muted;
@@ -1234,7 +1370,7 @@ export function prepareRare(result, opts = {}) {
     const cents = (n.key - km.keyBase) * 100 + km.detune + (n.bend || 0) * inst.bendRange;
     const ratio = Math.pow(2, cents / 1200);
     const step = ratio * bank.sampleRate / sampleRate;
-    const base = (Math.max(0, Math.min(127, n.vel)) / 127) * (snd.sampleVolume / 127) * (n.gain ? 1 : n.vol != null ? n.vol : 1) * (inst.volume / 127);
+    const base = (Math.max(0, Math.min(127, n.vel)) / 127) * (snd.sampleVolume / 127) * (result.songVolume ?? 1) * (n.gain ? 1 : n.vol != null ? n.vol : 1) * (inst.volume / 127);
     if (base <= 0) return null;
     const send = reverbOn && n.rev ? Math.min(127, n.rev) / 127 : 0; // alSynSetFXMix: the voice into the effect at cc91/127
     const pan = Math.max(0, Math.min(127, (snd.samplePan != null ? snd.samplePan : PAN_CENTER) + (n.pan != null ? n.pan : PAN_CENTER) - PAN_CENTER));
