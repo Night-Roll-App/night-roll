@@ -16,3 +16,5 @@ scratch/
 # Discover's songs: openly licensed, each named in albums/discover/catalogue.json (tools/discover/build.mjs writes them)
 !albums/discover/**/*.nsf
 !albums/discover/**/*.gbs
+# tools/library-test.mjs pages: they name the albums of one person's library
+out/

@@ -1,0 +1,155 @@
+// tools/library-test.mjs: every album of a library gets a verdict. Each kind of fault on made-up songs (songFacts and
+// the thresholds), then the whole road — zip, the app's import, the player's render, results, report — on the repo's
+// own test files. The exact comparison's NES / Game Boy references run only where tools/chip-ref/build.sh built them.
+// Run: node tools/run-tests.mjs library-test
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { songFacts, songFaults, albumFaults, exactFaults, LIMITS } from "../tools/library-check.mjs";
+import { runLibrary, spread } from "../tools/library-test.mjs";
+import { buildReport, reportHtml, sentence, plainError } from "../tools/library-report.mjs";
+import { REFS, matchSong } from "../tools/import-audit.mjs";
+import { zipOf } from "./helpers/zip-of.mjs";
+import { makeTestNSF } from "../tools/nsf/make-test-nsf.mjs";
+import { makeTestGBS } from "../tools/gbs/make-test-gbs.mjs";
+
+const RATE = 8000;
+// notes [t, d, midi, vel] of two voices as sines; amp(voice, sec) shapes what is heard, not what is written
+function song({secs = 40, amp = () => 1, melody = i => 60 + (i * 5) % 12, mute = [], write = null, from = 0} = {}) {
+  const notes = [], voices = [];
+  for (const [name, base, step] of [["lead", 0, 0.5], ["bass", -24, 1]]) {
+    const pcm = new Float32Array(secs * RATE);
+    for (let i = 0; i * step < secs; i++) {
+      const n = {track: name, t: i * step, d: step * 0.95, p: melody(i) + base, v: 100}; notes.push(n);
+      const hz = 440 * 2 ** ((n.p - 69) / 12), a = Math.round(n.t * RATE), k = Math.round(n.d * RATE);
+      if (!mute.includes(name) && n.t >= from) for (let j = 0; j < k && a + j < pcm.length; j++) pcm[a + j] = 0.12 * amp(name, (a + j) / RATE) * Math.sin(2 * Math.PI * hz * j / RATE);
+    }
+    voices.push({name, pcm});
+  }
+  const L = new Float32Array(secs * RATE); for (const v of voices) for (let i = 0; i < L.length; i++) L[i] += v.pcm[i];
+  return {mix: {L, R: L}, voices, notes: write ? write(notes) : notes, rate: RATE};
+}
+const row = (s, o = {}) => ({title: "A tune", stated: 40, secs: 40, looped: false, effect: false, facts: songFacts(s), ...o});
+const ids = r => songFaults(r).map(f => f.id);
+
+test("a sound song has no fault, and one pass of a tune its file counts twice is no short song", () => {
+  assert.deepEqual(ids(row(song())), []);
+  assert.deepEqual(ids(row(song(), {stated: 90})), []);
+});
+test("does not open; no sound; no sound for long", () => {
+  assert.deepEqual(ids({error: "bad magic"}), ["error"]);
+  assert.deepEqual(ids({silent: true}), ["silent"]);
+  assert.deepEqual(ids(row(song({amp: () => 0}))), ["silent"]);
+  assert.ok(ids(row(song({amp: (v, t) => t > 10 && t < 22 ? 0 : 1}))).includes("gap"), "12 s of written notes and nothing heard");
+  assert.ok(!ids(row(song({amp: (v, t) => t > 10 && t < 13 ? 0 : 1}))).includes("gap"), "a rest of 3 s is music");
+});
+test("clipping: over the top after the song's gain, or stuck at the voice's ceiling", () => {
+  const loud = song({amp: () => 60}); // +17 dB over: past the 12 dB the player takes off at most
+  assert.ok(ids(row(loud)).includes("clip"));
+  const flat = song({amp: () => 20}); for (const v of flat.voices) v.pcm = v.pcm.map(x => Math.max(-1, Math.min(1, x)));
+  assert.ok(ids({...row(flat), facts: songFacts({...flat, flat: true})}).includes("clip"));
+  assert.deepEqual(ids(row(song({amp: () => 4}))), [], "a loud song that the gain brings down is fine");
+});
+test("length far from the file's; a sound effect and the ripper's default length say nothing", () => {
+  assert.deepEqual(ids(row(song(), {stated: 200})), ["short"]);
+  assert.deepEqual(ids(row(song(), {stated: 200, looped: true})), [], "it loops: the file counts several passes");
+  assert.deepEqual(ids(row(song({secs: 60}), {stated: 20, secs: 60})), ["long"]);
+  assert.deepEqual(ids(row(song(), {stated: 200, effect: true})), []);
+  const rows = Array.from({length: 6}, (_, i) => row(song({melody: k => 60 + (k * (i + 2)) % 11, secs: 30 + i}), {stated: 180, secs: 30 + i}));
+  assert.equal(albumFaults({}, rows).verdict, "good", "180 s for every song is a default");
+});
+test("loudness far off: one hit holds a quiet song down", () => {
+  const s = song({amp: (v, t) => v === "bass" && t < 0.05 ? 8 : 0.02});
+  assert.ok(ids(row(s)).includes("quiet"), JSON.stringify(row(s).facts.lufs));
+});
+test("a sudden jump of the level the notes do not explain", () => {
+  const f = ids(row(song({amp: (v, t) => t < 20 ? 0.2 : 1})));
+  assert.deepEqual(f, ["jump"]);
+  const written = song({amp: (v, t) => t < 20 ? 0.2 : 1, write: ns => ns.map(n => n.t < 20 ? {...n, v: 20} : n)});
+  assert.deepEqual(ids(row(written)), [], "written that way: no fault");
+  const byVolume = song({amp: (v, t) => t < 20 ? 0.2 : 1, write: ns => ns.map(n => ({...n, level: t => t < 20 ? 20 : 100}))});
+  assert.deepEqual(ids(row(byVolume)), [], "the track's own volume says so");
+  assert.deepEqual(ids(row(song({amp: (v, t) => 0.2 + 0.8 * Math.min(1, t / 40)}))), [], "a swell is no jump");
+});
+test("no notes, notes with no sound, sound with no notes", () => {
+  assert.ok(ids(row(song({write: () => []}))).includes("no-notes"));
+  assert.deepEqual(ids(row(song({mute: ["bass"]}))), ["mute-voice"]);
+  assert.deepEqual(ids(row(song({write: ns => ns.filter(n => n.t < 15)}))), ["unwritten"]);
+});
+test("an album: one tune under every name (a rip whose songs are not told apart), one length for all, nothing but single notes", () => {
+  const same = Array.from({length: 8}, (_, i) => row(song(), {title: "Song " + i, stated: 30 + i * 9}));
+  let r = albumFaults({}, same);
+  assert.equal(r.verdict, "bad"); assert.equal(r.faults[0].id, "same"); assert.equal(r.faults[0].songs, 8);
+  assert.equal(sentence(r.faults[0], r.tested), "Every song plays the same tune, whatever its name says.");
+  const mel = i => k => 60 + (k * (i + 2)) % 11;
+  const cut = Array.from({length: 8}, (_, i) => row(song({melody: mel(i)}), {stated: 0, secs: 150}));
+  assert.equal(albumFaults({}, cut).faults[0].id, "same-length");
+  const fine = Array.from({length: 8}, (_, i) => row(song({melody: mel(i)}), {stated: 0, secs: 40 + i}));
+  assert.equal(albumFaults({}, fine).verdict, "good");
+  const twice = fine.concat([row(song({melody: mel(0)}), {stated: 0, secs: 41})]);
+  assert.equal(albumFaults({}, twice).verdict, "good", "one tune under two names is the soundtrack's own");
+  const stub = Array.from({length: 4}, () => row(song({secs: 2, write: ns => ns.slice(0, 1)}), {stated: 2, secs: 2}));
+  assert.equal(albumFaults({}, stub).faults[0].id, "no-tune");
+  assert.equal(albumFaults({error: "x"}, []).verdict, "bad");
+});
+test("one wrong song does not make a bad album", () => {
+  const rows = Array.from({length: 9}, (_, i) => row(song({melody: k => 60 + (k * (i + 2)) % 11}), {stated: 0, secs: 40 + i}));
+  const r = albumFaults({}, rows.concat([{error: "x"}]));
+  assert.equal(r.verdict, "some"); assert.equal(r.wrong, 1);
+});
+test("the exact comparison names what differs", () => {
+  const v = o => ({voice: 0, sounding: 500, match: 0.95, missing: 0, extra: 0, balanceDb: 0, pitchSemis: 0, pitchFrames: 100, offPitch: 0, ...o});
+  const names = ["pulse1", "pulse2", "wave", "noise"], good = {score: 97, driftMs: 0, voices: [v()]};
+  const drums = {score: 50, driftMs: 0, voices: [v(), v({voice: 3, match: 0.1, extra: 0.8, balanceDb: 14})]};
+  const x = exactFaults([good, drums, drums], names);
+  assert.deepEqual([x.low, x.n, x.bad, x.why], [2, 3, true, [{id: "x-drums-loud", songs: 2}]]);
+  assert.equal(exactFaults([{error: "x"}], names), null);
+  assert.equal(exactFaults([good, good], names).bad, false);
+});
+test("spread picks songs from the first to the last", () => {
+  assert.deepEqual(spread(3, 12), [0, 1, 2]);
+  assert.deepEqual(spread(100, 4), [0, 33, 66, 99]);
+  assert.deepEqual(spread(5, 0), [0, 1, 2, 3, 4]);
+});
+test("words: an extra sound chip is told as one", () => {
+  assert.match(plainError("expansion sound chip VRC6 not supported"), /extra sound chip/);
+});
+
+test("a folder of zips, all the way: opened by the app's import, rendered by the player, stored, told; again costs nothing", async () => {
+  const tmp = mkdtempSync(path.join(tmpdir(), "nr-lt-"));
+  try {
+    const dir = path.join(tmp, "in"), out = path.join(tmp, "out");
+    const { mkdirSync } = await import("node:fs"); mkdirSync(dir);
+    writeFileSync(path.join(dir, "made-nes.zip"), zipOf([["made.nsf", makeTestNSF()]]));
+    writeFileSync(path.join(dir, "made-gb.zip"), zipOf([["made.gbs", makeTestGBS()]]));
+    const vrc = makeTestNSF().slice(); vrc[0x7B] = 1;
+    writeFileSync(path.join(dir, "made-vrc6.zip"), zipOf([["made.nsf", vrc]]));
+    writeFileSync(path.join(dir, "made-text.zip"), zipOf([["readme.txt", new TextEncoder().encode("no music")]]));
+    writeFileSync(path.join(dir, "half.zip.partial"), "x");
+    const before = readdirSync(dir).map(f => f + statSync(path.join(dir, f)).mtimeMs).join();
+    const quiet = {out, log: () => {}, minutes: 5};
+    const a = await runLibrary(dir, quiet);
+    assert.equal(a.left, 0); assert.ok(a.measured >= 2);
+    assert.deepEqual(await runLibrary(dir, quiet), {measured: 0, left: 0, failed: 0}, "nothing changed: nothing measured or opened");
+    const r = buildReport({dir, out}), by = Object.fromEntries(r.list.map(x => [x.album, x]));
+    assert.equal(r.albums, 4); assert.equal(by["made-nes"].verdict, "good", JSON.stringify(by["made-nes"].faults)); assert.equal(by["made-gb"].verdict, "good", JSON.stringify(by["made-gb"].faults));
+    assert.equal(by["made-vrc6"].verdict, "bad"); assert.match(by["made-vrc6"].says[0], /extra sound chip/); assert.equal(by["made-text"].verdict, "bad");
+    const html = reportHtml(r);
+    assert.match(html, /<b>2<\/b><span>good albums/); assert.match(html, /<b>2<\/b><span>bad albums/); assert.ok(!/undefined|NaN/.test(html));
+    assert.equal(readdirSync(dir).map(f => f + statSync(path.join(dir, f)).mtimeMs).join(), before, "the folder is only read");
+    const f = path.join(out, "albums", "made-nes.json"), j = JSON.parse(readFileSync(f, "utf8")); // a code change: measured again
+    const s = path.join(out, "songs", j.rows[0].key + ".json"); writeFileSync(s, JSON.stringify({...JSON.parse(readFileSync(s, "utf8")), engine: "old"})); writeFileSync(f, JSON.stringify({...j, engine: "old"}));
+    assert.equal((await runLibrary(dir, quiet)).measured, 1);
+  } finally { rmSync(tmp, {recursive: true, force: true}); }
+});
+
+test("NES and Game Boy against their reference emulator: the made-up test files play alike", {skip: !existsSync(REFS.nsf.bin()) && "no reference build (tools/chip-ref/build.sh)"}, async () => {
+  const { RUNNERS } = await import("../tools/chip-worker.mjs");
+  for (const [kind, bytes, mods] of [["nsf", makeTestNSF(), ["nsf/nsf", "nsf/notes", "nsf/midi-write", "nsf/apu-render"]], ["gbs", makeTestGBS(), ["gbs/gbs", "gbs/apu-render", "nsf/midi-write", "nsf/notes", "gbs/notes"]]]) {
+    const M = {}; for (const m of mods) Object.assign(M, await import("../tools/" + m + ".mjs"));
+    const r = await matchSong(kind, RUNNERS[kind], M, bytes, "." + kind, 5, 1);
+    assert.ok(r.score >= 90, kind + " scored " + r.score + " " + JSON.stringify(r.voices));
+  }
+});

@@ -15,8 +15,9 @@
 //          RUNNERS[kind].streamRun, one output per voice;
 //   ref  — an independent, accurate emulator of the same chip (REFS below;
 //          SNES: blargg's snes_spc from game-music-emu, built by
-//          tools/chip-ref/build.sh into ~/.night-roll-ref/), the mix and each
-//          voice alone.
+//          tools/chip-ref/build.sh into ~/.night-roll-ref/; NES and Game Boy:
+//          the same project's Nsf_Emu / Gbs_Emu, LGPL 2.1), the mix and each
+//          voice alone. A whole-soundtrack file (NES, Game Boy) gives a row a song.
 // Facts only: the measurements below and a category per kind of mismatch.
 // It never names a key, chord or meter.
 //
@@ -54,9 +55,24 @@ export const FRAME_SEC = 0.02;
 export const MATCH_DB = 6, GONE_DB = 12, FLOOR_BELOW_PEAK_DB = 50;
 export const CATEGORY_SHARE = 0.03; // missing/extra frames above this share of sounding frames name the category
 
-// A reference renderer per chip kind: render(path, secs, muteMask) -> {l, r, rate}.
-// To add a chip: a reference emulator that can mute voices, and its voice count.
+// A reference renderer per chip kind: render(path, secs, muteMask) -> {l, r, rate}, or all(bin, path, secs, track) ->
+// {mix, voices} from one run. To add a chip: a reference emulator that can mute voices, and its voice count.
+const gmeRef = voices => ({
+  voices, rate: 32000, unpitched: [3], // the noise channel: no pitch to compare
+  bin: () => process.env.NR_REF_GME || path.join(homedir(), ".night-roll-ref", "refgme"),
+  all(bin, file, secs, track) {
+    const tmp = mkdtempSync(path.join(tmpdir(), "nr-ref-"));
+    try {
+      const out = path.join(tmp, "o.raw");
+      execFileSync(bin, [file, String(track), String(secs), "32000", out], {stdio: ["ignore", "pipe", "pipe"]});
+      const b = readFileSync(out), n = Math.floor(secs * 32000), parts = [];
+      for (let at = 0; at + n * 4 <= b.length; at += n * 4) { const x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = (b.readInt16LE(at + i * 4) + b.readInt16LE(at + i * 4 + 2)) / 65536; parts.push(x); }
+      return {mix: parts[0], voices: parts.slice(1, 1 + voices)};
+    } finally { rmSync(tmp, {recursive: true, force: true}); }
+  },
+});
 export const REFS = {
+  nsf: gmeRef(5), gbs: gmeRef(4), // voices in RUNNERS' own order: pulse, pulse, triangle / wave, noise, (samples)
   spc: {
     voices: 8, rate: 32000,
     bin: () => process.env.NR_REF_SPC || path.join(homedir(), ".night-roll-ref", "refspc"),
@@ -163,7 +179,7 @@ function sampleLag(a, b, center, maxLag, win) { // sample lag of b against a nea
 const median = xs => { if (!xs.length) return null; const s = [...xs].sort((x, y) => x - y); return s[s.length >> 1]; };
 
 // ref/ours: {mix: Float32Array, voices: [Float32Array|null]} at one rate
-export function compareRenders(ref, ours, rate) {
+export function compareRenders(ref, ours, rate, {unpitched = []} = {}) {
   const F = Math.round(FRAME_SEC * rate);
   const rM = frameDb(ref.mix, F), oM0 = frameDb(ours.mix, F);
   const peak = Math.max(...rM), floor = Math.max(peak - FLOOR_BELOW_PEAK_DB, -90);
@@ -216,7 +232,7 @@ export function compareRenders(ref, ours, rate) {
       if (rs && d < -GONE_DB) m++;
       if (os && d > GONE_DB) x++;
       if (rs && os) ds.push(d);
-      if (rs && os && rD[f] > floor + 10 && f % 5 === 0) {
+      if (rs && os && rD[f] > floor + 10 && f % 5 === 0 && !unpitched.includes(v)) {
         const c = f * F + (F >> 1);
         shifts.push(bestShift(logSpec(power(rv, c), rate), logSpec(power(ov, c), rate)) / STEPS);
       }
@@ -259,7 +275,7 @@ export function reasonsOf(r) {
 }
 
 // ---- the two renders --------------------------------------------------------
-async function chipModules(app, kind, toolsDir) {
+export async function chipModules(app, kind, toolsDir) {
   const spec = JSON.parse(app.run("JSON.stringify({files: CHIPS[" + JSON.stringify(kind) + "].files, shared: CHIPS[" + JSON.stringify(kind) + "].shared, own: CHIPS[" + JSON.stringify(kind) + "].own})"));
   const imp = async (f, optional) => {
     const p = path.join(toolsDir, f + ".mjs");
@@ -272,9 +288,9 @@ async function chipModules(app, kind, toolsDir) {
   for (const k of spec.own) for (const part of parts) if (part[k]) M[k] = part[k];
   return M;
 }
-async function renderOurs(R, M, bytes, secs, rate) {
+async function renderOurs(R, M, bytes, secs, rate, track) {
   const parsed = R.parse(M)(bytes);
-  const st = R.streamRun(M, parsed, undefined, secs, {sampleRate: rate});
+  const st = R.streamRun(M, parsed, track, secs, {sampleRate: rate});
   if (!st) throw new Error("this chip has no streamRun in the worker");
   const out = st.render(st.frames);
   const voices = R.channels.map(c => out[c] ? mono(out[c]) : null);
@@ -282,7 +298,8 @@ async function renderOurs(R, M, bytes, secs, rate) {
   for (const v of voices) if (v) for (let i = 0; i < mix.length; i++) mix[i] += v[i];
   return {mix, voices};
 }
-function renderRef(ref, bin, file, secs) {
+function renderRef(ref, bin, file, secs, track) {
+  if (ref.all) return ref.all(bin, file, secs, track);
   const mix = mono(ref.render(bin, file, secs, 0));
   const voices = [];
   for (let v = 0; v < ref.voices; v++) voices.push(mono(ref.render(bin, file, secs, ((1 << ref.voices) - 1) ^ (1 << v))));
@@ -294,7 +311,7 @@ export const CACHE_DIR = process.env.NR_AUDIT_CACHE || path.join(homedir(), ".ni
 // what a result depends on besides the song: every module in the chip's tools/
 // folders (CHIPS[kind].files/shared name them), the worker, this script, the
 // reference binary — any change there measures again
-function engineHash(app, kind, toolsDir, bin) {
+export function engineHash(app, kind, toolsDir, bin) {
   const spec = JSON.parse(app.run("JSON.stringify({files: CHIPS[" + JSON.stringify(kind) + "].files, shared: CHIPS[" + JSON.stringify(kind) + "].shared})"));
   const dirs = [...new Set([...spec.files, ...spec.shared].map(f => f.replace(/^\?/, "").split("/")[0]))].sort();
   const h = createHash("sha1");
@@ -303,13 +320,23 @@ function engineHash(app, kind, toolsDir, bin) {
   return h.digest("hex").slice(0, 16);
 }
 
+// one song against its reference, uncached. track: the slot in a whole-soundtrack file, undefined for a file of one song
+export async function matchSong(kind, R, M, bytes, ext, secs, track, refBin = null) {
+  const ref = REFS[kind], tmp = mkdtempSync(path.join(tmpdir(), "nr-match-"));
+  try {
+    const p = path.join(tmp, "song" + ext);
+    writeFileSync(p, bytes);
+    const r = renderRef(ref, refBin || ref.bin(), p, secs, track), o = await renderOurs(R, M, bytes, secs, ref.rate, track);
+    return compareRenders(r, o, ref.rate, ref);
+  } finally { rmSync(tmp, {recursive: true, force: true}); }
+}
+
 export async function matchFiles(srcs, {secs = 30, toolsDir = path.join(ROOT, "tools"), refBin = null, onSong = null, cache = true} = {}) {
   const app = await createApp();
   const {RUNNERS} = await import(pathToFileURL(path.join(toolsDir, "chip-worker.mjs")).href);
   const mods = new Map(), engines = new Map(), rows = [];
-  const tmp = mkdtempSync(path.join(tmpdir(), "nr-match-"));
   if (cache) mkdirSync(CACHE_DIR, {recursive: true});
-  try {
+  {
     for (const src of srcs) for (const f of gatherFiles(src)) {
       const kind = app.run("chipKindOf")(f.bytes, f.name);
       if (!kind) continue;
@@ -318,23 +345,24 @@ export async function matchFiles(srcs, {secs = 30, toolsDir = path.join(ROOT, "t
       const bin = refBin || ref.bin();
       if (!existsSync(bin)) throw new Error("reference emulator missing at " + bin + " — run tools/chip-ref/build.sh");
       if (!mods.has(kind)) { mods.set(kind, await chipModules(app, kind, toolsDir)); engines.set(kind, engineHash(app, kind, toolsDir, bin)); }
-      const hash = sha1(f.bytes), cfile = path.join(CACHE_DIR, `${hash}-${secs}-${engines.get(kind)}.json`);
+      const hash = sha1(f.bytes), slots = ref.all ? RUNNERS[kind].parse(mods.get(kind))(f.bytes).songs : 0;
+      for (let track = slots ? 1 : undefined; !slots || track <= slots; track++) {
+      const name = f.name + (slots ? " #" + track : ""), cfile = path.join(CACHE_DIR, `${hash}${slots ? "-" + track : ""}-${secs}-${engines.get(kind)}.json`);
       let row = null;
-      if (cache && existsSync(cfile)) { try { row = {album, file: f.name, ...JSON.parse(readFileSync(cfile, "utf8")), cached: true}; } catch { row = null; } }
+      if (cache && existsSync(cfile)) { try { row = {album, file: name, ...JSON.parse(readFileSync(cfile, "utf8")), cached: true}; } catch { row = null; } }
       if (!row) {
-        const p = path.join(tmp, "song" + path.extname(f.name));
-        writeFileSync(p, f.bytes);
         try {
-          const r = renderRef(ref, bin, p, secs), o = await renderOurs(RUNNERS[kind], mods.get(kind), f.bytes, secs, ref.rate);
-          const res = {kind, hash, ...compareRenders(r, o, ref.rate)};
+          const res = {kind, hash, ...await matchSong(kind, RUNNERS[kind], mods.get(kind), f.bytes, path.extname(f.name), secs, track, bin)};
           if (cache) writeFileSync(cfile, JSON.stringify(res));
-          row = {album, file: f.name, ...res};
-        } catch (err) { row = {album, file: f.name, kind, hash, error: String(err && err.message || err)}; }
+          row = {album, file: name, ...res};
+        } catch (err) { row = {album, file: name, kind, hash, error: String(err && err.message || err)}; }
       }
       rows.push(row);
       if (onSong) onSong(row);
+      if (!slots) break;
+      }
     }
-  } finally { rmSync(tmp, {recursive: true, force: true}); }
+  }
   return rows;
 }
 
