@@ -20,7 +20,7 @@ import { ghHeaders } from "../audio/chip.js";
 import { midiBase64 } from "../audio/bounce.js";
 import { chipModules } from "../audio/chip.js";
 import { CHIPS } from "../audio/chip.js";
-import { captureTrackCore } from "../audio/capcore.js";
+import { captureTrackCore, psfInflater } from "../audio/capcore.js";
 import { capWorkerCapture, capWorkerStop } from "./capwork.js";
 import { logErrImpl as logErr } from "../ui/chrome.js";
 import { askCopyText } from "../ui/sheets.js";
@@ -781,7 +781,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     const userMark = draftEffectUserOf(key); // his own Song / Effect mark outlives a re-import of the same file (#1630 §3.6)
     const userComposer = draftComposerUserOf(key); // and so does his own composer text (Composer…, plan §4.5)
     impStage("write", () => draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, notesRev: NOTES_REV, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impAlbumStub(slug), ...(sess.chip === "usf" ? {readRev: IMP_READ_REV} : {}), ...impCreditStub(sess, n), ...(userComposer != null ? {composerUser: userComposer} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      savedStamp: 0, dirty: true, title: raw, capture: true, notesRev: NOTES_REV, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impAlbumStub(slug), ...(IMP_READ_AGAIN[sess.chip] ? {readRev: IMP_READ_REV} : {}), ...impCreditStub(sess, n), ...(userComposer != null ? {composerUser: userComposer} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
       tempos: parsed.tempos,
       tracks}));
     await yieldTask();
@@ -2161,7 +2161,7 @@ export const impResumeAt = a => { const N = a.job.items.length; return Math.min(
 export const impSeen = a => a.job ? a.job.items.filter(x => x.st === "done" || x.st === "failed" || x.st === "silent").length : 0;
 // a failure in plain words: the one cause he can fix himself is named (a library file left out of the pick)
 export function impPlainLib(msg) { const m = /needs its library file (\S+)/.exec(msg || ""); return m ? "Missing its library file " + m[1] + " — pick it together with the songs" : ""; }
-export function impPlainSong(msg) { return msg === IMP_CRASH_MSG ? "Skipped — the app closed twice while importing this song" : impPlainLib(msg) || "Couldn't read this song"; }
+export function impPlainSong(msg) { return msg === IMP_CRASH_MSG ? "Skipped — the app closed twice while importing this song" : impPlainLib(msg) || (/^this .*so this song was left out$/.test(msg || "") ? msg[0].toUpperCase() + msg.slice(1) : "") || "Couldn't read this song"; } // a reader that refuses a song says why itself
 export function impPlainGame(a) {
   if (a.src && a.src.failed) return a.src.failed; // a zip or archive that could not be read: why, in its own words
   if (a.gone) return "Its files can no longer be read — import the same files again to bring in the rest";
@@ -2587,38 +2587,54 @@ export async function impCreditsBackfill() {
 // one song a turn, never beside an import. A song read again gets its new notes, tempo, length and loop note, its
 // measured loudness is forgotten and its effect verdict asked again; its key, title, place, composer, his own marks,
 // annotations and lists stay. The stub is written last, so a song cut short is read again. → how many songs changed.
+// PlayStation songs the same way since #3698 (beeps for instruments, one tune for a whole album): there the reader
+// answers for each song (psfSong's readRev), one album can hold both kinds.
 export const IMP_READ_REV = 1;
+export const IMP_READ_AGAIN = { // chip → the reader's own word on one stored song: the revision that first read its kind right, 0 = always was
+  usf: {ext: ".miniusf", libs: true, whole: true, rev: async (M, x, libs) => M.sequenceOfSet(M.loadUSF([x, ...Object.values(libs)])).res.readRev || 0},
+  psf: {ext: ".minipsf", rev: async (M, x, libs) => {
+    const chain = await M.loadPSFChain(x.bytes, n => { const f = M.libLookup(libs, n); if (!f) throw new Error("no library file " + n); return f.bytes; }, {name: x.name, inflate: psfInflater()});
+    const {ram, ranges} = M.assembleRam(chain);
+    return M.psfSong(ram, ranges, x.name).readRev || 0;
+  }},
+};
 export async function impReaderBackfill() {
   const stubOf = k => { try { return JSON.parse(songLS.getItem(draftStoreKey(k)) || "null"); } catch (err) { return null; } };
   const due = d => !!d && !!d.capture && !(d.readRev >= IMP_READ_REV);
   const busy = () => impRunning() || !!jobsFind("capture", null, true);
   const mark = k => { const d = stubOf(k); if (due(d)) songLS.setItem(draftStoreKey(k), JSON.stringify({...d, readRev: IMP_READ_REV})); };
   const dirs = {};
-  for (const k of importDraftKeys()) if ((k.startsWith("albums/" + CONSOLE_OF.usf + "/") || k.startsWith("albums/imports/")) && due(stubOf(k))) { const f = folderOf(k); (dirs[f] = dirs[f] || []).push(k); }
+  const homes = Object.keys(IMP_READ_AGAIN).map(c => "albums/" + CONSOLE_OF[c] + "/").concat("albums/imports/");
+  for (const k of importDraftKeys()) if (homes.some(h => k.startsWith(h)) && due(stubOf(k))) { const f = folderOf(k); (dirs[f] = dirs[f] || []).push(k); }
   let done = 0;
   for (const [dir, keys] of Object.entries(dirs)) {
     if (busy()) return done;
     await yieldTask();
     const slug = dir.replace(/\/$/, "").split("/").pop(), baseOf = k => k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, "");
     let rec = null; try { rec = await idbNsfGet(slug); } catch (err) { rec = null; }
-    if (!rec || rec.chip !== "usf" || !rec.libs) continue; // no files kept: a re-import reads it right
-    let M = null; try { M = await chipModules("usf"); } catch (err) { return done; }
-    const sess = {chip: "usf", M, libs: Object.fromEntries(Object.entries(rec.libs).map(([name, bytes]) => [name, {name, bytes}]))};
+    const kind = rec && rec.chip, R = IMP_READ_AGAIN[kind];
+    if (!R || (R.libs && !rec.libs)) continue; // no files kept: a re-import reads it right
+    let M = null; try { M = await chipModules(kind); } catch (err) { return done; }
+    const sess = {chip: kind, M, libs: Object.fromEntries(Object.entries(rec.libs || {}).map(([name, bytes]) => [name, {name, bytes}]))};
     const songs = keys.map(k => ({k, base: baseOf(k)})).map(x => ({...x, tr: rec.tracks && rec.tracks[x.base]})).filter(x => x.tr && x.tr.bytes);
-    // one song the reader can read says what kind of set this is
+    // R.whole: one song the reader can read says what kind of set this is; else each song is asked
     let rev = null;
-    for (const x of songs.slice(0, 4)) {
-      try { rev = M.sequenceOfSet(M.loadUSF([{name: x.base + ".miniusf", bytes: x.tr.bytes}, ...Object.values(sess.libs)])).res.readRev || 0; break; } catch (err) { /* the next one */ }
-    }
+    const ask = x => R.rev(M, {name: x.base + R.ext, bytes: x.tr.bytes}, sess.libs);
+    if (R.whole) for (const x of songs.slice(0, 4)) { try { rev = await ask(x); break; } catch (err) { /* the next one */ } }
     try {
-      if (!rev) { for (const x of songs) mark(x.k); continue; }
+      if (R.whole && !rev) { for (const x of songs) mark(x.k); continue; }
       for (const {k, base, tr} of songs) {
         if (busy()) return done;
+        if (!R.whole) {
+          let r = 0; try { r = await ask({base, tr}); } catch (err) { r = 0; } // refused: it stays as it is
+          if (!r) { mark(k); await yieldTask(); continue; }
+          songLS.removeItem(loudCacheSlot(k)); songLS.removeItem(loudCacheSlotOld(k)); // its sound is another one even where its notes are the same
+        }
         let cap = null;
-        const fileName = base + ".miniusf", abort = () => busy();
+        const fileName = base + R.ext, abort = () => busy();
         try {
           const w = await capWorkerCapture(sess, {bytes: tr.bytes, fileName, slot: 1, secs: 0}, () => {}, abort);
-          cap = w ? w.cap : await CHIPS.usf.capture(M, await CHIPS.usf.parseAsync(M)(tr.bytes, fileName), 0, null, sess);
+          cap = w ? w.cap : await CHIPS[kind].capture(M, await CHIPS[kind].parseAsync(M)(tr.bytes, fileName), 0, null, sess);
         } catch (err) {
           if (busy()) return done;
           logDebug("read again: " + k + " kept as it was (" + (err && err.message || err) + ")");
@@ -2640,7 +2656,7 @@ export async function impReaderBackfill() {
         }
         songLS.removeItem(loudCacheSlot(k));
         songLS.removeItem(loudCacheSlotOld(k)); // still read as a fallback: it measured the wrong song
-        await idbNsfPut(slug, null, {[base]: {...tr, secs: cap.secs}}, "usf");
+        await idbNsfPut(slug, null, {[base]: {...tr, secs: cap.secs}}, kind);
         const latest = await draftRead(k); // a title or a mark he changed while the files were saved stays; a deleted song stays gone
         if (!due(latest)) continue;
         const {effect, ...rest} = latest; // its verdict came from the wrong song's length (impEffectsBackfill gives it a new one)

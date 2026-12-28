@@ -1,0 +1,2 @@
+- Retro Player: many PlayStation albums now play the game's own instruments instead of plain beeps, and the right song where every file gave the same one. Albums already on your device are read again by themselves after the update; your titles, marks and playlists stay.
+- Retro Player: a PlayStation file that holds only notes and no instruments is refused with one plain sentence.

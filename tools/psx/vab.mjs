@@ -77,6 +77,11 @@ export function firstVAB(ram, offsets) {
   return skipped.length ? {offset: null, vab: null, skipped} : null;
 }
 
+// Every "pBAV" in `offsets` that is a bank's header -> [{offset, vab}]
+export function allVAB(ram, offsets) {
+  return offsets.map(o => firstVAB(ram, [o])).filter(f => f && f.vab).map(f => ({offset: f.offset, vab: f.vab}));
+}
+
 // Does a VB body start at `base`? Every sample's 16-byte frames carry a valid
 // header (shift <= 12, filter <= 4), its last frame has the end flag, and the
 // body is not all zero. -> number of samples whose first frame is 16 zero
@@ -97,22 +102,75 @@ export function vbScore(ram, base, vags) {
   return any ? zeroFirst : -1;
 }
 
+// How many of the bank's samples fit when its body starts at `base`: a sample
+// fits when its first frame is a frame that is no end (the frame before it
+// ended the last sample) and its last frame is one (header in range, flags
+// below 8, end flag set; one byte pair in 250 looks like that by chance).
+// Unlike vbScore one odd sample does not reject the place: real banks hold a
+// sample whose table size runs past its end flag, or one the game cut.
+// -> {fit, zero: samples opening on a zero frame}
+export function vbFit(ram, base, vags) {
+  let fit = 0, zero = 0;
+  for (const v of vags) {
+    const s = base + v.offset, l = s + v.size - 16;
+    if (s < 0 || l + 16 > ram.length) continue;
+    const f = ram[l + 1];
+    if (!(f & 1) || f > 7 || (ram[l] & 15) > 12 || ram[l] >> 4 > 4) continue;
+    if (v.size > 16 && ((ram[s + 1] & 1) || ram[s + 1] > 7 || (ram[s] & 15) > 12 || ram[s] >> 4 > 4)) continue;
+    fit++;
+    let z = true;
+    for (let i = s; i < s + 16; i++) if (ram[i]) { z = false; break; }
+    if (z) zero++;
+  }
+  return {fit, zero};
+}
+
 // Where the bank's samples (VB) are in a RAM image. Sony's lib uploads the
 // VB from wherever the game loaded it, so it need not follow the header:
 // Resident Evil's minis keep the header at +0x6488 and the samples at
-// 0x801A0000, Crash 2's lib leaves other data after the header. The body
-// right after the header when it fits; else the 16-byte-aligned offset that
-// fits best (most samples opening on a zero frame, then the first). ->
-// {offset, adjacent: bool} | null when nothing in the image fits.
+// 0x801A0000, Crash 2's lib leaves other data after the header, and most rips
+// load the .VH and the .VB to round addresses of their own. In order:
+//   1. right after the header, when every sample fits there;
+//   2. the place the rip states: a word holding the header's address, the next
+//      word the body's (the play stub's two parameters; the low two bits of a
+//      DMA address do not count);
+//   3. the 16-byte-aligned offset where every frame of every sample fits
+//      (most samples opening on a zero frame, then the first);
+//   4. the offset where most samples fit (vbFit): 16-byte steps through the
+//      image, and 4-byte steps in the 64 bytes after the header (a rip that
+//      kept the body's size word between the two). At least four samples
+//      must fit, and three in four of them; a smaller bank stays after its
+//      header when sample data starts there.
+// -> {offset, adjacent: bool, how} | null when nothing in the image fits.
 export function findVB(ram, headerAt, vab) {
-  const adj = headerAt + vab.headerSize;
+  const adj = headerAt + vab.headerSize, vags = vab.vags.filter(v => v && v.size && v.size % 16 === 0);
   if (vbScore(ram, adj, vab.vags) >= 0) return {offset: adj, adjacent: true};
+  const enough = fit => fit > 0 && fit >= vags.length * 0.75;
+  const stated = wordsNaming(ram, headerAt).map(o => u32At(ram, o + 4)).filter(w => w >>> 24 === 0x80 && (w & 0xFFFFFF) < ram.length).map(w => w & 0x1FFFFC);
+  // a bank of a few samples, cut short by the ripper, may hold no end flag at all: its place is stated, that is enough when sample data starts there
+  const data = o => vags.length && (ram[o] & 15) <= 12 && ram[o] >> 4 <= 4 && ram[o + 1] < 8 && ram.subarray(o, o + vags[0].size).some(x => x);
+  for (const o of stated) if (enough(vbFit(ram, o, vags).fit) || (vags.length < 4 && data(o))) return {offset: o, adjacent: false, how: "stated"};
   let best = null, bestScore = -1;
   for (let b = 0; b + 16 <= ram.length; b += 16) {
     const s = vbScore(ram, b, vab.vags);
-    if (s > bestScore) { best = b; bestScore = s; }
+    // a body one frame early or late also passes when the samples end on two end frames: the start frames tell
+    const r = s < 0 ? null : vbFit(ram, b, vags), rank = r ? r.fit * 256 + s : -1;
+    if (rank > bestScore) { best = b; bestScore = rank; }
   }
-  return best == null ? null : {offset: best, adjacent: false};
+  if (best != null) return {offset: best, adjacent: false, how: "every sample"};
+  let top = {fit: 3, zero: 0};
+  const look = o => { const r = vbFit(ram, o, vags); if (r.fit > top.fit || (r.fit === top.fit && r.zero > top.zero)) { top = r; best = o; } };
+  for (let o = adj; o <= adj + 64; o += 4) look(o);
+  for (let o = 0; o + 16 <= ram.length; o += 16) look(o);
+  if (best != null && enough(top.fit)) return {offset: best, adjacent: false, how: `${top.fit} of ${vags.length} samples`};
+  return vags.length < 4 && data(adj) ? {offset: adj, adjacent: true} : null; // too few samples to be sure of: where Sony's own file has them
+}
+const u32At = (d, o) => o + 4 <= d.length ? (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0 : 0;
+// the word-aligned places in the image that hold the address of `offset` (KSEG0): a rip's parameters, or the game's own table
+export function wordsNaming(ram, offset) {
+  const out = [], a = offset & 255, b = (offset >> 8) & 255, c = (offset >> 16) & 255;
+  for (let o = 0; o + 4 <= ram.length; o += 4) if (ram[o + 3] === 0x80 && ram[o + 2] === c && ram[o + 1] === b && ram[o] === a) out.push(o);
+  return out;
 }
 
 // tones of `program` that answer to `key` (layers overlap); [] if none
