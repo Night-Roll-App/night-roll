@@ -6,7 +6,7 @@
 //
 //   run     opens each zip as the app's import does (its own code in the vm: nsfeExpand → importTagged → importAlbums
 //           → openChipAlbum), captures each song's notes as the import does (impCaptureRun), renders it as the player
-//           does (the chip worker's own RUNNERS) and stores what it measured (tools/library-check.mjs songFacts).
+//           does (the chip worker's own RUNNERS) and stores what it measured (src/import/song-check.js songFacts).
 //           One JSON file a song under <out>/songs, one an album under <out>/albums (default ~/.night-roll-library-test).
 //           A song is measured again only when its file, or the code of its console, changed. It stops after --minutes
 //           and exits 3 when there is more to do: call it again (tools/library-test.sh does, giving up its turn between
@@ -20,14 +20,13 @@ import { inflateRawSync } from "node:zlib";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { songFacts, FACTS_VERSION } from "./library-check.mjs";
+import { songFacts, spread, songSec, FACTS_VERSION } from "../src/import/song-check.js"; // renderSong (check-worker.mjs) or songFacts gives other numbers: bump FACTS_VERSION
 import { unzip } from "../src/import/zip.js";
 
 const SELF = fileURLToPath(import.meta.url), ROOT = path.dirname(path.dirname(SELF));
 export const OUT = process.env.NR_LIBRARY_OUT || path.join(homedir(), ".night-roll-library-test");
 export const TEST_SEC = {spc: 60, default: 120}; // seconds of a song that are rendered: a whole song nearly always, and the Super Nintendo (the slowest, and the most songs) one minute
 const RATE = 32000;
-const tickToSec = (song, tick) => { let k = song.tempos[0]; for (const t of song.tempos) if (t.tick <= tick) k = t; else break; return k.sec + (tick - k.tick) / song.ppq * k.usq / 1e6; };
 const SAME_STOP = 8; // songs with the very same notes, and no other, after which the rest of the album is not measured (some rips take half a minute a song)
 export const CONSOLE = {nsf: "nes", gbs: "game-boy", spc: "snes", psf: "ps1", psf2: "ps2", usf: "n64", vgm: "genesis"};
 const DIRS = {nsf: ["nsf"], gbs: ["gbs", "nsf"], spc: ["spc", "nsf"], psf: ["psx"], psf2: ["ps2", "psx"], usf: ["n64"], vgm: ["vgm", "nsf"]};
@@ -55,13 +54,14 @@ export async function zipFiles(zip) {
 export async function openApp() {
   const { createApp } = await import("../tests/harness.mjs");
   const { loadChipModules } = await import("./import-set.mjs");
-  const { RUNNERS } = await import("./chip-worker.mjs");
+  const { RUNNERS } = await import("./chip-worker.mjs"), { renderSong } = await import("./check-worker.mjs");
   const app = await createApp(), C = app.context, mods = {};
   C.setTimeout = setTimeout; C.clearTimeout = clearTimeout; C.__mods = mods;
   app.run("chipModules.cache = Object.assign(chipModules.cache || {}, __mods)");
   app.run("setInfo = () => {}");
   const need = async kind => { if (mods[kind]) return; mods[kind] = await loadChipModules(app, kind); app.run("Object.assign(chipModules.cache, __mods)"); };
   return {
+    app,
     // the albums a zip makes, as the import screen would list them
     async albumsOf(files) {
       C.__f = files;
@@ -92,38 +92,21 @@ export async function openApp() {
       const out = {secs: +secs.toFixed(2), looped: !!r.cap.looped, effect, warnings: (r.cap.warnings || []).slice(0, 6).map(w => String(w).slice(0, 200))};
       const notes = [];
       for (const t of r.tracks) {
-        const vol = t.ctl ? [7, 11].map(c => t.ctl.filter(x => x.c === c).map(x => ({t: tickToSec(r.parsed, x.t), v: x.v}))) : [];
+        const vol = t.ctl ? [7, 11].map(c => t.ctl.filter(x => x.c === c).map(x => ({t: songSec(r.parsed, x.t), v: x.v}))) : [];
         const at7 = (list, s) => { let v = 127; for (const x of list) if (x.t <= s + 0.01) v = x.v; else break; return v / 127; };
         for (const n of t.notes) {
-          const at = tickToSec(r.parsed, n.t), env = n.env && n.env.map(q => ({t: tickToSec(r.parsed, n.t + q.t), r: q.r}));
+          const at = songSec(r.parsed, n.t), env = n.env && n.env.map(q => ({t: songSec(r.parsed, n.t + q.t), r: q.r}));
           const level = env || vol.some(l => l.length) ? s => { let g = 1; if (env) for (const q of env) if (q.t <= s) g = q.r; for (const l of vol) g *= at7(l, s); return n.v * g; } : null;
-          notes.push({track: t.name, t: at, d: tickToSec(r.parsed, n.t + n.d) - at, p: n.p, v: n.v, level});
+          notes.push({track: t.name, t: at, d: songSec(r.parsed, n.t + n.d) - at, p: n.p, v: n.v, level});
         }
       }
       if (!R || !(R.stream || R.streamRun)) return {...out, noSound: "no renderer for this console"};
       const bytes = row.bytes || sess.bytes, want = Math.max(1, Math.min(secs, max));
-      let st;
-      try {
-        const parsed = R.parse(M)(bytes, libs);
-        if (R.stream) st = R.stream(M, await R.run(M, parsed, row.slot, want, () => {}), {sampleRate: RATE});
-        else st = R.streamRun(M, parsed, row.slot, want + 10, {sampleRate: RATE}); // + the silence before the first note, cut below
-      } catch (err) { return {...out, noSound: String(err && err.message || err).slice(0, 300)}; }
-      const lead = Math.round((st.leadSec || 0) * RATE), N = Math.max(1, Math.min(st.frames - lead, Math.round(want * RATE)));
-      const L = new Float32Array(N), Rr = new Float32Array(N), parts = new Map();
-      for (let at = 0; at < lead + N;) {
-        const n = Math.min(RATE, lead + N - at), got = st.render(n), a = at - lead;
-        for (const name of st.tracks) {
-          const x = got[name]; if (!x) continue;
-          let p = parts.get(name); if (!p) parts.set(name, p = new Float32Array(N));
-          for (let i = Math.max(0, -a); i < n; i++) {
-            const l = x.l ? x.l[i] : x[i] * Math.SQRT1_2, r2 = x.l ? x.r[i] : l; // the app's graph: a mono voice through a centred panner
-            L[a + i] += l; Rr[a + i] += r2; p[a + i] = Math.abs(l) >= Math.abs(r2) ? l : r2;
-          }
-        }
-        at += n;
-      }
+      let snd;
+      try { snd = await renderSong(kind, M, {bytes, libs, slot: row.slot, secs: want, rate: RATE, parts: true}); }
+      catch (err) { return {...out, noSound: String(err && err.message || err).slice(0, 300)}; }
       // the sample channel of the NES sounds on a host track's notes when the song has no track of its own
-      out.facts = songFacts({mix: {L, R: Rr}, voices: [...parts].map(([name, pcm]) => ({name, pcm})), notes, rate: RATE, flat: kind !== "nsf" && kind !== "gbs"});
+      out.facts = songFacts({mix: {L: snd.L, R: snd.R}, voices: [...snd.parts].map(([name, pcm]) => ({name, pcm})), notes, rate: RATE, flat: kind !== "nsf" && kind !== "gbs"});
       return out;
     },
   };
@@ -134,12 +117,6 @@ export function zipsOf(dir, {only, limit} = {}) {
   if (only) z = z.filter(f => only.includes(f.replace(/\.zip$/i, "")));
   return limit ? z.slice(0, limit) : z;
 }
-// N songs spread over the album, the first and the last among them; 0 = all
-export function spread(n, count) {
-  if (!count || count >= n) return Array.from({length: n}, (_, i) => i);
-  return [...new Set(Array.from({length: count}, (_, i) => Math.round(i * (n - 1) / Math.max(1, count - 1))))];
-}
-
 const keyOf = (kind, bytes, libs, slot, stated) => sha([kind, sha(bytes), libs, slot, stated].join("|"));
 
 export async function runLibrary(dir, {songs = 12, minutes = 6, only = null, console: con = null, out = OUT, log = console.log} = {}) {

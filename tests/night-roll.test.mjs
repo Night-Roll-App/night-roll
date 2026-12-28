@@ -3430,6 +3430,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
     "follow you to your other iPhone or iPad", // nr icloud-sync plan slice 8: loop count, fade, sound effects, By system and his marks on every device
     "IN ICLOUD", "Download all", // nr icloud-sync plan slice 3: games only in iCloud as cloud rows; Settings › iCloud › Download all
     "Look again for all", "Use the drawn cover", "swipe the cover", "pinch to zoom", "Covers for all games", // to-do #408: every region's box on the game's page, full-screen zoom, one region for all "by the names of the files you imported it from", // Josh #577: titles get their marks back, a zip's name finds the box // retro-player cover-art plan: box art found on the device; a game's … › Choose a cover…
+    "Test this album", // #3701: the test of an import (src/import/import-check.js)
     "Play with the songs", // #1630: the choice — Settings, a game's …, the finished import; Song / Move to sound effects / Mark sound effects…
     "without touching your cycle",
     "drag the tag to scrub",

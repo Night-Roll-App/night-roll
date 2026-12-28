@@ -1,0 +1,1 @@
+- Retro Player: after an import a few songs of each new album are tested by themselves, without a sound, while nothing plays. An album that is wrong says so in one sentence (every song plays the same tune, plain beeps, no sound); a good one says nothing. Test this album, in a game's … menu, does it for an album you already have.

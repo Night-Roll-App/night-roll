@@ -41,6 +41,7 @@ import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
 import { inboxScan, inboxNoteSet, nativeImport } from "../import/hub.js";
 import { ARCHIVE_CREDIT } from "../import/archive.js";
+import { impCheckTick, impCheckBoot, impCheckNow, impCheckSay, impCheckLine } from "../import/import-check.js";
 import { impScreenLeave, impPlainGame, impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impCreditsBackfill, impReaderBackfill, impFileCredit, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
@@ -1256,6 +1257,7 @@ export function playerSearchTap() {
 export const PICO = {play: '<path class="pfill" d="M7 4.5v15L20 12z"/>', shuffle: '<path d="M2 18h1.4a4 4 0 0 0 3.3-1.7l6.1-8.6A4 4 0 0 1 16.1 6H22M18 2l4 4-4 4M2 6h1.9a4 4 0 0 1 3.6 2.2M22 18h-5.9a4 4 0 0 1-3.3-1.8l-.5-.8M18 14l4 4-4 4"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>', up: '<path d="M12 20V5M6 11l6-6 6 6"/>', down: '<path d="M12 4v15M6 13l6 6 6-6"/>', mark: '<path d="M4 6h10M4 12h10M4 18h7M16 16l2 2 4-4"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', file: '<path d="M14 3H6v18h12V7zM14 3v4h4"/>', folder: '<path d="M3 6h6l2 2h10v11H3z"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   out: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  test: '<path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3M7.5 15h9"/>',
   heart: '<path d="M12 20.5s-7.5-4.6-7.5-10.4A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.7c0 5.8-7.5 10.4-7.5 10.4z"/>', pause: '<path class="pfill" d="M7 5h3v14H7zM14 5h3v14h-3z"/>', plus: '<path d="M12 5v14M5 12h14"/>', grip: '<path d="M5 8h14M5 12h14M5 16h14"/>', pencil: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>'};
 export function pico(paths) { return '<svg class="pico" viewBox="0 0 24 24" aria-hidden="true">' + paths + "</svg>"; }
 export function head(text) { const h = document.createElement("div"); h.className = "pshead"; h.textContent = text; return h; }
@@ -1275,7 +1277,7 @@ export function playerGameMeta(g, playing, full) { // the grey line under a titl
   const n = g.songs.length, fx = (g.effects || []).length;
   const count = g.tagged && g.tagged.length ? n + (n === 1 ? " track" : " tracks") : n + (n === 1 ? " song" : " songs") + (full && fx ? " · " + fx + (fx === 1 ? " sound effect" : " sound effects") : "");
   if (g.house) return [playing ? "Playing" : "", playerHouseLine(g), count].filter(Boolean).join(" · "); // "Night Roll · 3 songs": no console's name on what is not a game
-  return [playing ? "Playing" : "", full ? g.artist : "", g.system, count].filter(Boolean).join(" · "); // the artist, where the album names one (album.json): on the game's page
+  return [playing ? "Playing" : "", full ? g.artist : "", g.system, count, !full && g.local && impCheckSay(g.folder) ? "⚠" : ""].filter(Boolean).join(" · "); // ⚠: the test of its import found something, its page says what (import/import-check.js); the artist, where the album names one (album.json): on the game's page
 }
 // ---- covers the app draws (plan §3.4): chip files carry no art, so every game gets a square of its own — the system's
 // name, the title's initials, the system's colour along the bottom and one of three faint patterns picked by a hash of
@@ -1691,6 +1693,7 @@ export function playerMenuItems(g) {
     ...openInMenuItem(g, null), // Open in Night Roll…: the notes, sheet music or MIDI of one of its songs (./open-in.js)
   ];
   if (g.local) items.push({label: "Composer…", icon: PICO.person, run: from => playerComposerOpen(g, null, from)}); // before the headed groups: it is none of them
+  if (g.local) items.push({label: "Test this album", icon: PICO.test, run: () => { playerGameOpen(g.id); playerSheetOpen("library"); impCheckNow(g.folder); }}); // import/import-check.js; its answer stands on the game's page
   if (g.ordered) { // Game order | A–Z: one device-wide pref (Josh #1408), as the old switch inside each game was
     items.push({heading: "Song order"});
     for (const [mode, label] of [["game", "Game order"], ["az", "A–Z"]]) items.push({label, checked: S.albumOrderPref === mode, run: () => { if (S.albumOrderPref !== mode) { setAlbumOrderPref(mode); playerSheetRender(); } }});
@@ -2159,6 +2162,12 @@ const psGameWatch = (() => { // one observer on the scroller, however many game 
     new ResizeObserver(() => { const pg = document.querySelector(".psgamepage"); if (pg) psGameFit(body, pg, pg.querySelector(".psgameside"), pg.parentNode.querySelector(".psgamebar")); }).observe(body);
   };
 })();
+export function playerFolderTitle(dir) { const g = playerGames().find(x => x.local && x.folder === dir); return g ? g.title : playerDisplayTitle(dir.split("/").pop()); }
+// the game page's line about the test of its import: what is wrong with it, or how a test he asked for goes (Test this album)
+export function playerCheckPaint() {
+  const c = S.player.checkLine; if (!c) return;
+  for (const [el, text] of [[c.el, impCheckSay(c.dir)], [c.sub, impCheckLine(c.dir)]]) { if (el.textContent !== text) el.textContent = text; el.style.display = text ? "" : "none"; }
+}
 function renderGamePage(body, g) {
   const bar = document.createElement("div"); bar.className = "psgamebar";
   const back = document.createElement("button"); back.className = "psback"; back.id = "playerback"; back.setAttribute("aria-label", "Back to Library");
@@ -2189,7 +2198,9 @@ function renderGamePage(body, g) {
   if (heard.sec > 0) listen.textContent = playerListenGameLine(heard); else listen.style.display = "none";
   const noFile = document.createElement("span"); noFile.className = "psgamelisten"; // capture.js impReaderBackfill found no game file for it
   if (g.local && S.player.noFile && S.player.noFile.has(g.folder)) noFile.textContent = "Import this game again to get all of its songs."; else noFile.style.display = "none";
-  side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, noFile, ...[findLandedLine(g)].filter(Boolean), acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
+  const check = document.createElement("span"); check.className = "psgamecheck wrong"; check.id = "playergamecheck"; check.setAttribute("role", "status"); const checkSub = document.createElement("span"); checkSub.className = "psgamecheck"; checkSub.id = "playergametest"; checkSub.setAttribute("role", "status"); S.player.checkLine = {el: check, sub: checkSub, dir: g.local ? g.folder : ""}; // import/import-check.js: what the test of this import found; hidden for a good album
+  playerCheckPaint();
+  side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, noFile, check, checkSub, ...[findLandedLine(g)].filter(Boolean), acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
   coverAltsOpen(g);
   const songs = document.createElement("div"); songs.className = "pssongs"; songs.setAttribute("role", "list");
   let nowRow = null;
@@ -3128,10 +3139,10 @@ export function initPlayer1() {
   let lastInfo = null, lastKey = null, lastPlaying = null, lastWaiting = false, infoAt = 0;
   setInterval(() => {
     if (S.infoFull !== lastInfo) { lastInfo = S.infoFull; infoAt = Date.now(); $("playerstatus").textContent = /^tap a note$/.test(S.infoFull || "") ? "" : (S.infoFull || ""); } // the DAW's idle hint is an editor's
-    $("playerstatus").classList.toggle("stale", Date.now() - infoAt > 4000);
+    $("playerstatus").classList.toggle("stale", Date.now() - infoAt > (S.infoFull && S.infoFull === S.impCheck.line ? 9000 : 4000)); // what is wrong with a new album comes when he is not waiting for it: longer
     // the sheet covers that line: a fresh one shows under the sheet's tabs too ("nothing to import in that archive"
     // after a hand-over while the Library is open said nothing at all), then goes
-    const sheetLine = Date.now() - infoAt < 6000 ? $("playerstatus").textContent : "";
+    const sheetLine = Date.now() - infoAt < (S.infoFull && S.infoFull === S.impCheck.line ? 9000 : 6000) ? $("playerstatus").textContent : "";
     if ($("playersheetstatus").textContent !== sheetLine) playerSheetSay(sheetLine);
     const moved = S.currentPath !== lastKey;
     if (moved) { const kept = S.blind.at; S.blind.at = null; S.player.np = null; S.player.pausedAt = kept && kept.path === S.currentPath ? kept.sec : 0; S.player.posKey = S.currentPath; } // before the bar reads it: the last song's spot is not this one's
@@ -3140,6 +3151,7 @@ export function initPlayer1() {
     const snap = listenSnap(playerSongLen()); listenTick(S.blind.quiet ? {...snap, playing: false} : snap); // listening time and plays (./listen.js): only while the song really rolls; a blind test's tune is a question, not a listen
     if (!S.blind.on) ratingTick(!!(S.playing || play.waiting)); // the App Store's rating prompt, after a list played to its end (./rating.js)
     listQueuePrune(); // a song taken out of the playing list leaves the run once it has stopped playing
+    impCheckTick(); // the albums that came in are tested while nothing plays (import/import-check.js)
     if (S.impSwap && !S.blind.quiet) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
     coversRetryDue(); // box art that failed with the device online tries again after a while (./covers.js)
     if (moved || !!S.playing !== lastPlaying) { lastKey = S.currentPath; lastPlaying = !!S.playing; playerBar(); if (moved && $("playersheet").classList.contains("on") && (S.player.tab === "queue" || S.player.tab === "tracks")) playerSheetRender(); }
@@ -3152,9 +3164,9 @@ export function initPlayer1() {
   initPlayerKeys();
   playerLayout();
   // songs imported before the effect verdict get it once (capture.js impEffectsBackfill); not under a running import
-  setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {})
+  setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) { impCheckBoot(); return; } impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {})
     .then(() => impCreditsBackfill()).then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}) // then the composer credits (capture.js impCreditsBackfill: only while the song store is live)
-    .then(() => impReaderBackfill()).then(n => n && impEffectsBackfill().then(() => { if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); })).catch(() => {}); }), 3000); // then the N64, PlayStation and Game Boy songs an older reader read wrong (capture.js impReaderBackfill)
+    .then(() => impReaderBackfill()).then(n => n && impEffectsBackfill().then(() => { if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); })).catch(() => {}).then(() => { impCheckBoot(); playerCheckPaint(); }); }), 3000); // then the N64, PlayStation and Game Boy songs an older reader read wrong (capture.js impReaderBackfill)
   // the Library opened while the song store was still opening says "Loading your library…": drawn again once it answers,
   // and when another tab of the web player changed the list
   const libRedraw = () => { if (libShown() && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };

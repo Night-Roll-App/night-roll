@@ -676,6 +676,8 @@
   @media (prefers-reduced-motion: reduce) { #impplist :is(.ips[data-st="importing"] .ipsm, .ipg[data-st="importing"] .ipgm)::before { animation: none; border-color: var(--gold); } }
   #impplist :is(.ipgerr, .ipserr) { font-size: 0.8125rem; line-height: 1.4; color: #E66767; overflow-wrap: anywhere; }
   #impplist .ipgerr { padding: 6px 12px 8px 24px; }
+  #impplist .ipgwrong { padding: 0 12px 10px 32px; font-size: 0.875rem; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; } /* the test of the import (import-check.js) found something */
+  #impplist .ipg[data-wrong="1"] .ipgm, #impplist .ips[data-wrong="1"] .ipsm { color: var(--gold); }
   #impplist .ipgnote { padding: 0 12px 8px 32px; font-size: 0.75rem; line-height: 1.4; color: var(--dim); }
   #impplist .ipgsongs { position: relative; display: flex; flex-direction: column; max-height: var(--ipwin, 394px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 12px 4px 24px; border-top: 1px solid var(--grid); }
   #impplist .ips { flex: none; display: flex; flex-direction: column; gap: 3px; padding: 5px 0; border-top: 1px solid var(--grid); }
@@ -1990,6 +1992,9 @@
   .psrow.now .psrowtitle, .psplaying { color: var(--gold); }
   /* listening time and plays (player/listen.js): the game page's line, its Game order | Most played switch, Library › Most played */
   .psgamelisten { font-size: 0.875rem; color: var(--dim); overflow-wrap: anywhere; }
+  .psgamecheck { font-size: 0.875rem; line-height: 1.4; color: var(--dim); overflow-wrap: anywhere; }
+  .psgamecheck.wrong { color: var(--text); padding: 8px 12px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel); }
+  .psgamecheck.wrong::before { content: "⚠ "; color: var(--gold); }
   #playerbody .pssongsort { margin: 0 0 6px; }
   #playerbody .pssongsort button { font-family: var(--sans); font-size: 0.9375rem; }
   #playerbody .psmostbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 12px; font-family: var(--sans); font-size: 0.9375rem; }
