@@ -857,6 +857,7 @@ export async function handleWant(streams, data, post) {
   }
 }
 
+const MEASURE_REST_MS = 15; // between the seconds of song: nobody waits for this one, and each second's buffers are freed before the next (a phone's memory)
 // {measure: {id}} -> {loud: {id, lufs, peak, ms}}: the loudness of the WHOLE song, for a window session the page has no
 // measurement for (a song too big to hold is never whole on the page, and its first seconds say nothing about the
 // rest: to-do #3674), or a filled fill session the page may not adopt yet. A second stream object of the same song renders front to back, a second of song per turn, and
@@ -874,7 +875,7 @@ export async function handleMeasure(streams, data, post) {
       for (const [name, k] of Object.entries(st.kept)) out[name] = k.l ? {l: cut(k.l), r: cut(k.r)} : cut(k);
       k0 += n; return out; }};
     for (let at = 0; at < so.frames;) {
-      await fillYield();
+      await new Promise(r => setTimeout(r, MEASURE_REST_MS));
       if (streams.get(id) !== st) return; // another song's session took over
       const n = Math.min(Math.round(fs), so.frames - at), {L, R} = LOUD.loudMix(so.render(n), fs, {lead: Math.max(0, lead - at / fs)});
       meter.push(L, R);
