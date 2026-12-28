@@ -8153,7 +8153,7 @@ test("act: one tool, one index line per registered action in name order, byte-id
   installActSong();
   const lines = val(`askActTool(false).function.description`).split("\n");
   const index = lines.slice(1, -1);
-  const expected = val(`ASK_ACTIONS.filter(d => !d.player).map(d => d.name).sort()`);
+  const expected = val(`ASK_ACTIONS.filter(d => !d.player && !d.ipadOnly).map(d => d.name).sort()`);
   assert.deepEqual(index.map(l => l.split(" ")[0]), expected, "one line per registered action, in name order");
   for (const l of index) assert.match(l, /^[a-z_]+( [^—]*)? — .+$/, "name args — gloss: " + l);
   assert.ok(expected.includes("go_to") && expected.includes("play") && expected.includes("stop") && expected.includes("select") && expected.includes("undo") && expected.includes("drummer") && expected.includes("help"));
@@ -8167,6 +8167,22 @@ test("act: one tool, one index line per registered action in name order, byte-id
   const act = menuOf([val(`askActTool(false)`)]).length, all = menuOf(val(`askToolsNow()`)).length;
   console.log(`act menu: ${act} chars (~${Math.round(act / 3.7)} tokens) for ${expected.length} actions; whole song-chat menu: ${all} chars (~${Math.round(all / 3.7)} tokens)`);
   assert.ok(act < 650 + 110 * expected.length, "act's text stays near ~100 chars per action plus a fixed header: " + act);
+});
+
+test("act: change_notes is the iPad app's alone (nr#121): never offered, run or listed in Help here, and handed to the iPad app with the rest of the registry", async () => {
+  installActSong();
+  const before = run(`JSON.stringify([song.tracks, editUndo.length])`);
+  assert.ok(!val(`askActOffered("change_notes")`) && !val(`askActList(false, true).some(d => d.ipadOnly)`));
+  assert.ok(!val(`askActTool(false).function.description`).includes("change_notes") && !run(`askHelpCommandsHTML()`).includes("change_notes"));
+  await assert.rejects(run(`askAct({do: [{action: "change_notes", function: "harmony", from_bar: 1, tracks: ["pulse1"]}]})`), /no action named "change_notes"/);
+  assert.equal(run(`JSON.stringify([song.tracks, editUndo.length])`), before, "nothing changed");
+  const d = val(`askActDump()`), web = val(`askActTool(false).function.description`).split("\n");
+  assert.deepEqual(d.actions.map(a => a.name), val(`ASK_ACTIONS.filter(d => !d.player).map(d => d.name).sort()`));
+  assert.deepEqual(d.index.filter(l => !l.startsWith("change_notes ")), web.slice(1, -1), "the web's own lines, word for word");
+  assert.deepEqual([d.head, d.foot, d.index.length], [web[0], web.at(-1), d.actions.length]);
+  const c = d.actions.find(a => a.name === "change_notes");
+  assert.ok(c.song && !c.quiet && c.example && c.say);
+  for (const w of ["harmony", "fit to key", "make chords", "turn over", "strum", "arpeggio", "join up", "swing", "looser", "roll"]) assert.ok(c.spec.includes(w) && c.gloss.includes(w), w);
 });
 
 test("act: a list runs in order and stops at the first failure — the error names the step, what ran before it and the failed action's full text; an unknown action's error carries the index; a bad arg runs nothing; no song open refuses song actions, help still answers", async () => {
@@ -8969,7 +8985,7 @@ test("act: the Help sheet's AI commands rows are generated from the registry (no
   assert.ok(m, "help/help.html carries the ask-commands markers");
   const norm = s => s.trim().replace(/\n\s+/g, "\n");
   assert.equal(norm(m[1]), norm(run(`askHelpCommandsHTML()`)), "stale rows — run: node tools/build_ask_help.mjs && node tools/build_help.mjs");
-  for (const d of val(`ASK_ACTIONS`)) {
+  for (const d of val(`ASK_ACTIONS.filter(d => !d.ipadOnly)`)) {
     assert.ok(m[1].includes("(act: " + d.name), d.name + " has a Help row");
     assert.ok(d.example && d.say && d.gloss && d.spec && d.args !== undefined, d.name + ": example, say, gloss, spec and args are all set");
   }

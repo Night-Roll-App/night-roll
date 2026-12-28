@@ -30,6 +30,7 @@ analyst's. Paths below are referenced from WEB-SESSION.md, NIGHT-ROLL.md,
 |---|---|
 | `build_help.mjs` | Generates `docs/HELP.md` from `help/help.html` + the help tabs in index.html. Never edit the output. |
 | `system-names.mjs [package]` | Lists every game-system or maker name a person could read outside src/systems.js (the repo), or in a package made with `package.mjs --plain-names`. |
+| `dump-ask-actions.mjs` | Prints the act registry (src/ask/actions.js, the iPad-only actions too) as JSON: the iPad app's `Tests/Fixtures/ask-actions.json`, from which it generates its own action list. |
 | `build_ask_help.mjs` | Writes Help → AI's "AI commands" rows into `help/help.html` (between the ask-commands markers) from the act registry (src/ask/actions.js); run it after adding an action, then `build_help.mjs`. A vm test fails while the rows are stale. |
 | `build_manifest.mjs` | Builds `albums/manifest.json` by scanning `albums/*/` (titles from filenames + each `album.json`). |
 | `dump_notes.mjs [dir ...]` | Writes `<song>.notes.txt` beside every .mid — plain-text dumps analysis sessions can read. Reads the sidecar's `pickup` (#1192): rows then start at `bar 0:`, as the app numbers them. A capture on its own beat (to-do #44) gets the app's own-beat dump: the Learning ruler's bars, byte-identical to the app's .notes.txt. |
