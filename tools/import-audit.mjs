@@ -57,7 +57,9 @@ export const CATEGORY_SHARE = 0.03; // missing/extra frames above this share of 
 
 // A reference renderer per chip kind: render(path, secs, muteMask) -> {l, r, rate}, or all(bin, path, secs, track) ->
 // {mix, voices} from one run. To add a chip: a reference emulator that can mute voices, and its voice count.
-const gmeRef = voices => ({
+// highpass: the console's own output filter, which game-music-emu leaves out: without it every note leaves a rumble under
+// 90 Hz behind that counts as sound the app does not have.
+const gmeRef = (voices, highpass = 0) => ({
   voices, rate: 32000, unpitched: [3], // the noise channel: no pitch to compare
   bin: () => process.env.NR_REF_GME || path.join(homedir(), ".night-roll-ref", "refgme"),
   all(bin, file, secs, track) {
@@ -67,12 +69,13 @@ const gmeRef = voices => ({
       execFileSync(bin, [file, String(track), String(secs), "32000", out], {stdio: ["ignore", "pipe", "pipe"]});
       const b = readFileSync(out), n = Math.floor(secs * 32000), parts = [];
       for (let at = 0; at + n * 4 <= b.length; at += n * 4) { const x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = (b.readInt16LE(at + i * 4) + b.readInt16LE(at + i * 4 + 2)) / 65536; parts.push(x); }
+      if (highpass) for (const x of parts) { const k = Math.exp(-2 * Math.PI * highpass / 32000); let was = 0, y = 0; for (let i = 0; i < x.length; i++) { const v = x[i]; y = k * (y + v - was); was = v; x[i] = y; } }
       return {mix: parts[0], voices: parts.slice(1, 1 + voices)};
     } finally { rmSync(tmp, {recursive: true, force: true}); }
   },
 });
 export const REFS = {
-  nsf: gmeRef(5), gbs: gmeRef(4), // voices in RUNNERS' own order: pulse, pulse, triangle / wave, noise, (samples)
+  nsf: gmeRef(5, 90), gbs: gmeRef(4), // voices in RUNNERS' own order: pulse, pulse, triangle / wave, noise, (samples)
   spc: {
     voices: 8, rate: 32000,
     bin: () => process.env.NR_REF_SPC || path.join(homedir(), ".night-roll-ref", "refspc"),
@@ -176,6 +179,7 @@ function sampleLag(a, b, center, maxLag, win) { // sample lag of b against a nea
   }
   return bl;
 }
+function shiftBy(x, lag) { const y = new Float32Array(x.length); for (let i = 0; i < y.length; i++) { const j = i + lag; y[i] = j >= 0 && j < x.length ? x[j] : 0; } return y; }
 const median = xs => { if (!xs.length) return null; const s = [...xs].sort((x, y) => x - y); return s[s.length >> 1]; };
 
 // ref/ours: {mix: Float32Array, voices: [Float32Array|null]} at one rate
@@ -187,7 +191,10 @@ export function compareRenders(ref, ours, rate, {unpitched = []} = {}) {
   const lagF = envLag(rM, oM0, 25);
   // refine to samples at the loudest frame of the first half
   let loud = 0; for (let f = 1; f < half; f++) if (rM[f] > rM[loud]) loud = f;
-  const lag = lagF * F + sampleLag(ref.mix, ours.mix, Math.max(0, loud * F - F), F, 4 * F);
+  // …within an eighth of a frame of where the whole song's envelope, read eight times as finely, puts it: a held note's
+  // wave repeats, and its best match alone was often whole periods away (20 ms: every short note then "missing")
+  const E = F >> 3, near = lagF * 8 + envLag(frameDb(ref.mix, E), frameDb(shiftBy(ours.mix, lagF * F), E), 12);
+  const lag = near * E + sampleLag(ref.mix, shiftBy(ours.mix, near * E), Math.max(0, loud * F - F), E, 4 * F);
   // drift: the lag tracked window by window (2 s), each searched ±3 frames from
   // the last — a free search per half locks onto a repeated bar instead
   const track = [];
@@ -204,7 +211,7 @@ export function compareRenders(ref, ours, rate, {unpitched = []} = {}) {
     track.push(bl); prev = bl;
   }
   const lagA = track.length ? track[0] : lagF, lagB = track.length ? track[track.length - 1] : lagF;
-  const shift = x => { const y = new Float32Array(x.length); for (let i = 0; i < y.length; i++) { const j = i + lag; y[i] = j >= 0 && j < x.length ? x[j] : 0; } return y; };
+  const shift = x => shiftBy(x, lag);
   const oursMix = shift(ours.mix), oM = frameDb(oursMix, F);
   const nF = Math.min(rM.length, oM.length);
   const gains = []; for (let f = 0; f < nF; f++) if (rM[f] > floor && oM[f] > floor) gains.push(oM[f] - rM[f]);
@@ -321,11 +328,18 @@ export function engineHash(app, kind, toolsDir, bin) {
 }
 
 // one song against its reference, uncached. track: the slot in a whole-soundtrack file, undefined for a file of one song
+// A NES rip's "60 times a second" is a rounded number: 16666 µs in the header. The app plays what the file says (60.00
+// calls a second); game-music-emu alone swaps that one value for the console's exact 60.10. 33 ms apart after 20 s, enough
+// to call notes missing that are there. One microsecond more in the reference's copy and both play one speed.
+export function sameSpeed(kind, bytes) {
+  if (kind !== "nsf" || (bytes[0x6E] | bytes[0x6F] << 8) !== 0x411A) return bytes;
+  const b = Uint8Array.from(bytes); b[0x6E] = 0x1B; return b;
+}
 export async function matchSong(kind, R, M, bytes, ext, secs, track, refBin = null) {
   const ref = REFS[kind], tmp = mkdtempSync(path.join(tmpdir(), "nr-match-"));
   try {
     const p = path.join(tmp, "song" + ext);
-    writeFileSync(p, bytes);
+    writeFileSync(p, sameSpeed(kind, bytes));
     const r = renderRef(ref, refBin || ref.bin(), p, secs, track), o = await renderOurs(R, M, bytes, secs, ref.rate, track);
     return compareRenders(r, o, ref.rate, ref);
   } finally { rmSync(tmp, {recursive: true, force: true}); }
