@@ -10244,6 +10244,32 @@ variants; unmasking one changes its lazyusf2 render. Tests: "SDK sequence
 players in RAM…" (tests/n64-rare.test.mjs, the deciding bytes); "DK64 (real
 rip): the sequence players pick the song…" (tests/n64-real.test.mjs).
 
+## PlayStation: which song, which bank, where its samples are (2026-12-28, #3698)
+
+A Sony rip is a RAM image: SEQ (notes), VH (`pBAV`, the bank's header), VB (its samples, no header of their own). Most
+rips load the VH and the VB to addresses of their own; the reader took the bytes right after the VH, so nearly every
+such album played garbage or the player's synthesizer. `tools/psx/capture.mjs psfSong`, all by the shape of the data:
+
+- **Samples** (`vab.mjs findVB`): after the header when all fit; else where the rip's parameters say (a word with the
+  VH's address, the next one the VB's); else where every sample fits; else where three in four do (`vbFit`: a start
+  frame that is no end frame, an end flag on the last; one odd sample is normal in real banks).
+- **Song** (`pickSEQ`), when the image holds several: the one the parameters name (a word with the SEQ's address, the
+  next one a VH's); else, when the first one is a stub (two notes at most), the song that starts where a bank's samples
+  end. A bundle of several songs: the game's table is found by the songs' own byte offsets (one row a song number), its
+  first row by the code that forms its address, the number in the image's first 16 bytes. Nothing found: the first, said
+  in a warning.
+- **Bank** (`pickVAB`): the bundle's; the stated one; else the first, unless another answers clearly more of the notes.
+- **Notes no tone answers** are silent on the console (`dropUnheard`): left out and counted; the player used to beep
+  them. Kept when most of the song finds no tone.
+- **No bank or no samples in the file**: refused, "this file has the notes but no instruments the app can read, so this
+  song was left out" (`impPlainSong` shows a reader's own sentence of that form, the N64's too).
+- **Songs already on a device**: `impReaderBackfill` (next section), with `psfSong`'s `readRev` asked song by song.
+
+Checked against the games' own code in the Audio Overload SDK (a test tool outside the repo; BSD, its processor core
+MAME's, its SPU GPL 2) with three print lines: every key-on with the RAM address its sample was uploaded from, its
+pitch, and which SEQ is opened. Known and not touched: Sony's driver rounds its ticks a second, so the console plays up
+to 4 % faster or slower than the tempo in the file; the capture keeps the file's tempo.
+
 ## N64: a song driver with one row per song (Mario Party 2 and 3, 2026-12-28, #3675)
 
 Both albums came in as one song 81 and 83 times. The rips' files each set one register (a0 at the parked PC:

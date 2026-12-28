@@ -455,7 +455,7 @@ test("findVB: samples right after the header stay there; a header with zeros aft
   const whole = new Uint8Array(0x40000); whole.set(vab, 0x100);
   assert.deepEqual(findVB(whole, 0x100, parseVAB(whole.subarray(0x100))), {offset: 0x100 + vh.length, adjacent: true});
   const apart = new Uint8Array(0x40000); apart.set(vh, 0x100); apart.set(vb, 0x20000);
-  assert.deepEqual(findVB(apart, 0x100, parseVAB(apart.subarray(0x100))), {offset: 0x20000, adjacent: false});
+  assert.deepEqual(findVB(apart, 0x100, parseVAB(apart.subarray(0x100))), {offset: 0x20000, adjacent: false, how: "every sample"});
   const none = new Uint8Array(0x40000); none.set(vh, 0x100);
   assert.equal(findVB(none, 0x100, parseVAB(none.subarray(0x100))), null);
 });

@@ -169,6 +169,16 @@ export function firstSEQ(ram, offsets) {
   return skipped.length ? {offset: null, parsed: null, skipped} : null;
 }
 
+// Every "pQES" in `offsets` that parses -> {read: [{offset, parsed}], skipped}
+export function allSEQ(ram, offsets) {
+  const read = [], skipped = [];
+  for (const o of offsets) {
+    const f = firstSEQ(ram, [o]);
+    if (f.parsed) read.push({offset: o, parsed: f.parsed}); else skipped.push(...f.skipped);
+  }
+  return {read, skipped};
+}
+
 // tick -> seconds through the tempo map
 export function secondsAt(seq, tick) {
   const {tempoMap, ppq} = seq;
