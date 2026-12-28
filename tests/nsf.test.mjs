@@ -244,7 +244,7 @@ test("NSF runner: the player enables the channels before INIT, so a driver that 
   bytes[i] = 0xEA; bytes[i + 1] = 0xEA; bytes[i + 2] = 0xEA;
   const nsf = parseNSF(bytes.buffer);
   const {apuLog, frames, frameSec} = runNSF(nsf, 1, 3);
-  assert.deepEqual(apuLog[0], {frame: 0, order: 0, addr: 0x4015, value: 0x0F}, "the player's own $4015 write leads the log");
+  assert.deepEqual(apuLog[0], {frame: 0, order: 0, cycle: 0, addr: 0x4015, value: 0x0F}, "the player's own $4015 write leads the log");
   assert.ok(!apuLog.slice(1).some(w => w.addr === 0x4015), "the patched driver writes none");
   const pulse1 = reconstruct(apuLog, frames, frameSec).filter(e => e.channel === "pulse1").map(e => pitchName(e.midi));
   assert.deepEqual(pulse1, ["C4", "E4", "G4", "C5"]);

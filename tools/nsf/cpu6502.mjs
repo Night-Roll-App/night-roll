@@ -1,7 +1,21 @@
 // Minimal instruction-accurate 6502 core for NSF playback logging.
-// Cycle timing is deliberately coarse (per-instruction constant) — the NSF
-// pipeline needs the ORDER of APU register writes at frame resolution, not
-// cycle-exact audio. All official opcodes implemented; illegal opcodes throw.
+// `cycles` counts the processor's clock, instruction by instruction (the page
+// crossings and taken branches included): when a register is written inside a
+// play call, and what $4015 says by then. All official opcodes implemented;
+// illegal opcodes throw.
+// Cycles an opcode takes; 0 = not an official one.
+const CYCLES = Uint8Array.from([
+  7,6,0,0,0,3,5,0,3,2,2,0,0,4,6,0, 2,5,0,0,0,4,6,0,2,4,0,0,0,4,7,0,
+  6,6,0,0,3,3,5,0,4,2,2,0,4,4,6,0, 2,5,0,0,0,4,6,0,2,4,0,0,0,4,7,0,
+  6,6,0,0,0,3,5,0,3,2,2,0,3,4,6,0, 2,5,0,0,0,4,6,0,2,4,0,0,0,4,7,0,
+  6,6,0,0,0,3,5,0,4,2,2,0,5,4,6,0, 2,5,0,0,0,4,6,0,2,4,0,0,0,4,7,0,
+  0,6,0,0,3,3,3,0,2,0,2,0,4,4,4,0, 2,6,0,0,4,4,4,0,2,5,2,0,0,5,0,0,
+  2,6,2,0,3,3,3,0,2,2,2,0,4,4,4,0, 2,5,0,0,4,4,4,0,2,4,2,0,4,4,4,0,
+  2,6,0,0,3,3,5,0,2,2,2,0,4,4,6,0, 2,5,0,0,0,4,6,0,2,4,0,0,0,4,7,0,
+  2,6,0,0,3,3,5,0,2,2,2,0,4,4,6,0, 2,5,0,0,0,4,6,0,2,4,0,0,0,4,7,0]);
+// an indexed read takes one more when the index crosses a page; a store or a read-modify-write always takes it (above)
+const CROSS = new Uint8Array(256);
+for (const op of [0x11, 0x19, 0x1D, 0x31, 0x39, 0x3D, 0x51, 0x59, 0x5D, 0x71, 0x79, 0x7D, 0xB1, 0xB9, 0xBC, 0xBD, 0xBE, 0xD1, 0xD9, 0xDD, 0xF1, 0xF9, 0xFD]) CROSS[op] = 1;
 export class CPU6502 {
   constructor(bus) {
     this.bus = bus; // {read(addr) -> byte, write(addr, byte)}
@@ -10,6 +24,7 @@ export class CPU6502 {
     this.pc = 0;
     this.c = 0; this.z = 0; this.i = 1; this.d = 0; this.v = 0; this.n = 0;
     this.halted = false;
+    this.cycles = 0; this.crossed = 0;
   }
   flags() { return (this.n << 7) | (this.v << 6) | 0x20 | (this.d << 3) | (this.i << 2) | (this.z << 1) | this.c; }
   setFlags(p) {
@@ -29,10 +44,11 @@ export class CPU6502 {
   zpx() { return (this.rd(this.pc++) + this.x) & 0xFF; }
   zpy() { return (this.rd(this.pc++) + this.y) & 0xFF; }
   abs() { const a = this.rd16(this.pc); this.pc += 2; return a; }
-  abx() { return (this.abs() + this.x) & 0xFFFF; }
-  aby() { return (this.abs() + this.y) & 0xFFFF; }
+  index(base, i) { const a = base + i; this.crossed = (a ^ base) >> 8 ? 1 : 0; return a & 0xFFFF; }
+  abx() { return this.index(this.abs(), this.x); }
+  aby() { return this.index(this.abs(), this.y); }
   izx() { const z = (this.rd(this.pc++) + this.x) & 0xFF; return this.rd(z) | (this.rd((z + 1) & 0xFF) << 8); }
-  izy() { const z = this.rd(this.pc++); return ((this.rd(z) | (this.rd((z + 1) & 0xFF) << 8)) + this.y) & 0xFFFF; }
+  izy() { const z = this.rd(this.pc++); return this.index(this.rd(z) | (this.rd((z + 1) & 0xFF) << 8), this.y); }
   ind() { // JMP ($xxxx) with the 6502 page-wrap bug
     const a = this.abs();
     const lo = this.rd(a);
@@ -41,7 +57,7 @@ export class CPU6502 {
   }
   rel() { const off = this.rd(this.pc++); return off < 0x80 ? off : off - 0x100; }
 
-  branch(cond) { const off = this.rel(); if (cond) this.pc = (this.pc + off) & 0xFFFF; }
+  branch(cond) { const off = this.rel(); if (cond) { const to = this.pc + off; this.cycles += (to ^ this.pc) >> 8 ? 2 : 1; this.pc = to & 0xFFFF; } }
 
   adc(v) {
     const sum = this.a + v + this.c;
@@ -59,9 +75,10 @@ export class CPU6502 {
 
   rmw(addr, fn) { const v = this.rd(addr); this.wr(addr, fn.call(this, v)); }
 
-  step() { // executes one instruction; returns approx cycle count (constant 3)
-    if (this.halted) return 3;
+  step() { // executes one instruction
+    if (this.halted) return;
     const op = this.rd(this.pc++);
+    this.cycles += CYCLES[op]; this.crossed = 0; // before it runs: a store lands on the instruction's last cycle
     switch (op) {
       // loads
       case 0xA9: this.a = this.nz(this.rd(this.imm())); break;
@@ -230,6 +247,6 @@ export class CPU6502 {
       default:
         throw new Error("illegal opcode $" + op.toString(16) + " at $" + (this.pc - 1).toString(16));
     }
-    return 3;
+    if (this.crossed && CROSS[op]) this.cycles++;
   }
 }

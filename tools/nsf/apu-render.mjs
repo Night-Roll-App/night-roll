@@ -132,9 +132,10 @@ const tndOut = (t, n, d) => { const x = t / 8227 + n / 12241 + d / 22638; return
 // below is one call over the whole song; a fill session (createNsfStream) calls it a slice at a time, with the
 // emulator just ahead. Output does not depend on where a slice ends: every channel, the quarter-frame clock, the
 // decimation and the output filters keep their state across calls.
-//   push(writes): APU and $5FF8-$5FFF writes, already in (frame, order) order, after every write pushed before
+//   push(writes): APU and $5FF8-$5FFF writes, already in (frame, order) order, after every write pushed before; one
+//   with a `cycle` lands that many processor cycles into its frame
 //   renderInto(target, offset, n): the next n output samples into target[part][offset …]; returns target
-// A write applies at the first internal sample whose frame position reaches it (frameNow >= w.frame), so before
+// A write applies at the first internal sample whose frame position reaches it (frameNow >= w.frame, and its cycle), so before
 // rendering up to time t every write of frame floor(t / frameSec) must have been pushed.
 // dmc: true (the song uses the sample channel: track it, dpcm part from the start), false (never touched: no DMC at
 // all, exactly as before), "auto" (a fill session cannot know up front: track it always; the dpcm part is exactly
@@ -262,10 +263,13 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
   // to period 0 = 56kHz — 40 sequencer steps per 44.1k sample) alias into
   // harsh garbage at 1x; rendered at 4x, the ultrasonic content exists
   // honestly and the output lowpass removes it, like the hardware chain
+  // Within an internal sample (about 10 processor cycles) a channel gives its average, not the step it ends on: the noise
+  // register steps every 4 cycles at its fastest and the triangle every 3, and one step read alone folded what is too
+  // high to hear back down, at full level.
   const OS = 4;
   const iRate = sampleRate * OS;
   const cpuPerSample = CPU / iRate;
-  const samplesPerFrame = frameSec * iRate;
+  const samplesPerFrame = frameSec * iRate, cyclesPerFrame = frameSec * CPU;
   // the frame counter: a step every 1/240 s since its last restart; 4-step = quarter clock every step, half clock
   // every 2nd; 5-step = steps 1 2 3 _ 5, half clocks on 2 and 5 (192 / 96 Hz). curS: the internal sample a write
   // lands on, where a $4017 write restarts it
@@ -300,7 +304,7 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
     for (let s = from; s < to; s++) {
       const frameNow = s / samplesPerFrame;
       curS = s;
-      while (wi < writes.length && writes[wi].frame <= frameNow) {
+      while (wi < writes.length && writes[wi].frame + (writes[wi].cycle || 0) / cyclesPerFrame <= frameNow) {
         applyWrite(writes[wi].addr, writes[wi].value);
         wi++;
         if (dmcTouched && !out.dpcm) out.dpcm = new Float32Array(out.pulse1.length);
@@ -322,9 +326,11 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
         // that is every period from $400 up unless negate is set
         if (ch.enabled && ch.length > 0 && ch.timer >= 8 && ch.timer <= 0x7FF &&
             !(!ch.sweep.negate && sweepTarget(ch, i) > 0x7FF)) {
-          ch.phase += cpuPerSample / (2 * (ch.timer + 1));
-          if (ch.phase >= 1) { ch.seq = (ch.seq + Math.floor(ch.phase)) & 7; ch.phase %= 1; }
-          if (DUTY[ch.duty][ch.seq]) lvl = envOut(ch.env);
+          const steps = cpuPerSample / (2 * (ch.timer + 1)), table = DUTY[ch.duty];
+          let left = steps, high = 0;
+          while (ch.phase + left >= 1) { const d = 1 - ch.phase; high += table[ch.seq] * d; left -= d; ch.phase = 0; ch.seq = (ch.seq + 1) & 7; }
+          ch.phase += left; high += table[ch.seq] * left;
+          lvl = envOut(ch.env) * high / steps;
         }
         if (i === 0) lv1 = lvl; else lv2 = lvl;
       }
@@ -332,22 +338,31 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
       acc.pulse1 += a1 + both - a2; // ½(alone + increment) × 2
       acc.pulse2 += a2 + both - a1;
       // triangle: sequencer at CPU / (timer+1); holds last value when gated
+      let t = TRI_SEQ[tri.seq];
       if (tri.enabled && tri.length > 0 && tri.linear > 0 && tri.timer >= 2) {
-        tri.phase += cpuPerSample / (tri.timer + 1);
-        if (tri.phase >= 1) { tri.seq = (tri.seq + Math.floor(tri.phase)) & 31; tri.phase %= 1; }
+        const steps = cpuPerSample / (tri.timer + 1);
+        let left = steps, sum = 0;
+        while (tri.phase + left >= 1) { const d = 1 - tri.phase; sum += TRI_SEQ[tri.seq] * d; left -= d; tri.phase = 0; tri.seq = (tri.seq + 1) & 31; }
+        tri.phase += left; sum += TRI_SEQ[tri.seq] * left;
+        t = sum / steps;
       }
-      const t = TRI_SEQ[tri.seq], tOut = tndOut(t, 0, 0);
+      const tOut = tndOut(t, 0, 0);
       acc.triangle += tOut * 2;
       // noise: LFSR clocks every noi.period CPU cycles
+      let nn = 0;
       if (noi.enabled && noi.length > 0) {
-        noi.phase += cpuPerSample / noi.period;
-        while (noi.phase >= 1) {
+        const steps = cpuPerSample / noi.period;
+        let left = steps, high = 0;
+        while (noi.phase + left >= 1) {
+          const d = 1 - noi.phase;
+          if (!(noi.lfsr & 1)) high += d;
+          left -= d; noi.phase = 0;
           const fb = (noi.lfsr & 1) ^ ((noi.lfsr >> (noi.mode ? 6 : 1)) & 1);
           noi.lfsr = (noi.lfsr >> 1) | (fb << 14);
-          noi.phase--;
         }
+        noi.phase += left; if (!(noi.lfsr & 1)) high += left;
+        nn = envOut(noi.env) * high / steps;
       }
-      const nn = (noi.enabled && noi.length > 0 && !(noi.lfsr & 1)) ? envOut(noi.env) : 0;
       const tnOut = nn ? tndOut(t, nn, 0) : tOut;
       acc.noise += (tnOut - tOut) * 2;
       if (dmc) {

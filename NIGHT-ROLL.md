@@ -10417,7 +10417,33 @@ both players were compared song by song: that finds a fault of the reader, the s
 - **Songs already on a device:** `impReaderBackfill` takes Game Boy albums too. `gbsReadsAgain` runs a song and says
   whether the old reader heard anything else (`run.differs`); those are captured again in the capture worker, one a turn,
   the others marked (`readRev`). Titles, order, marks, composer and annotations stay; every Game Boy song's measured
-  loudness is forgotten. A song the old import left out as silent is not in the album's list: import the file again.
+  loudness is forgotten.
+- **Songs the old import left out** (#3706): the device keeps the album's whole file, so `impReadLeftOut` adds them. Many
+  a zip's playlist leaves them out too, made with a reader that had the same fault. A slot counts as left out when
+  `gbsLeftOut` hears notes where the old reader (kept as the run's `old` mode) heard nothing. Everything else a playlist
+  skips was skipped on purpose, and a slot in the record's `tracks` was there once, so a deleted song never comes back.
+  Sounds (`effectOf`) stay out. Once per album (`IMP_LEFT_REV`), in the Retro Player only; `order` is a fraction after
+  the nearest lower slot, so nothing else moves; the title is `track-NN`, as the file names no songs. An album whose
+  file is not on the device says on its game page to import it again (`S.player.noFile`).
+
+## NES: what $4015 says, writes at their own cycle, averages (2026-12-28, #3707)
+
+Same method as the Game Boy section above, over a library of NES files.
+
+- **Samples cut off.** $4015 always read $0F: four channels playing, no sample. A driver that reads it and writes it back
+  switched its own sample off. `createNesChipState` (tools/nsf/nsf.mjs) keeps length counters, the sample's bytes left
+  and both interrupt flags. It never silenced a whole instrument: that suspicion is dropped.
+- **Time inside a call.** The 6502 counts its cycles, each log entry has `cycle`, and the renderer puts it there. A sample
+  a driver plays by hand through $4011 is sound now. A call longer than a frame delays the next; one missed call is kept.
+- **Averages.** Pulse, triangle and noise give the average over an internal sample; fast noise was too loud and folded.
+- **An address nothing answers** reads its own high byte (open bus), it was 0.
+- **A tempo the song sets itself:** an NSF has no register for the rate PLAY is called at, only the header's. Nothing to do.
+- **The comparison was wrong, not the player,** where whole songs scored badly: game-music-emu plays a header of 16666 µs
+  at the console's 60.0988 Hz, we play what the file says, and 20 s in the two are 33 ms apart. `sameSpeed`
+  (tools/import-audit.mjs) gives both one speed; the reference goes through the console's 90 Hz output filter; `maxLag: 0`
+  keeps a repeated bar from being taken for a shift. The file's own speed stays, for notes and audio alike.
+- **Songs already on a device:** `nsfReadsAgain` says which the old reader heard differently; the `nsf` entry of
+  `IMP_READ_AGAIN` captures only those again, and every NES song's measured loudness is forgotten.
 
 ## Game Boy capture v2 — envelopes, pan, wave programs, sweep and slide bends, glide links, duty (2026-10-07)
 

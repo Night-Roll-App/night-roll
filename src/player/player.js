@@ -2187,7 +2187,9 @@ function renderGamePage(body, g) {
   const heard = listenOf(g.all.map(([, p]) => p));
   const listen = document.createElement("span"); listen.className = "psgamelisten"; listen.id = "playergamelisten"; // ./listen.js: absent until something was heard
   if (heard.sec > 0) listen.textContent = playerListenGameLine(heard); else listen.style.display = "none";
-  side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, ...[findLandedLine(g)].filter(Boolean), acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
+  const noFile = document.createElement("span"); noFile.className = "psgamelisten"; // capture.js impReaderBackfill found no game file for it
+  if (g.local && S.player.noFile && S.player.noFile.has(g.folder)) noFile.textContent = "Import this game again to get all of its songs."; else noFile.style.display = "none";
+  side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, noFile, ...[findLandedLine(g)].filter(Boolean), acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
   coverAltsOpen(g);
   const songs = document.createElement("div"); songs.className = "pssongs"; songs.setAttribute("role", "list");
   let nowRow = null;

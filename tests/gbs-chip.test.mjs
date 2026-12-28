@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { makeRawGBS, makeScriptGBS } from "../tools/gbs/make-test-gbs.mjs";
-import { parseGBS, runGBS, createGbsRun, gbsFrames, gbsReadsAgain, createGbChipState, GB_CLOCK } from "../tools/gbs/gbs.mjs";
+import { parseGBS, runGBS, createGbsRun, gbsFrames, gbsReadsAgain, gbsLeftOut, createGbChipState, GB_CLOCK } from "../tools/gbs/gbs.mjs";
 import { createGbApuRenderer, createGbsStream, GB_PARTS } from "../tools/gbs/apu-render.mjs";
 import { reconstruct } from "../tools/gbs/notes.mjs";
 import { primeLead } from "../tools/nsf/notes.mjs";
@@ -175,19 +175,75 @@ test("songs already on a device: the ones the old reader heard wrong are read ag
       songLS.setItem(loudCacheSlot(k), JSON.stringify({lufs: -9, peak: 1}));
       await idbNsfPut(dir, bytes, {[b]: {n: 1, secs: 6}}, "gbs");
     }
-    draftWrite("albums/nes/other/c.mid", {title: "Nes", capture: true, ppq: 96, timesig: [4, 4], tempos: [], tracks: was});
+    draftWrite("albums/snes/other/c.mid", {title: "Nes", capture: true, ppq: 96, timesig: [4, 4], tempos: [], tracks: was});
   })()`);
   const read = async (dir, b) => JSON.parse(await app.run(`(async () => { const k = "albums/game-boy/${dir}/${b}.mid", d = await draftRead(k), r = await idbNsfGet("${dir}"); return JSON.stringify({title: d.title, order: d.order, composer: d.composerUser, mine: d.effectUser, rev: d.readRev, tracks: d.tracks.map(t => t.name + ":" + t.notes.length), n: r.tracks["${b}"].n, secs: r.tracks["${b}"].secs, loud: songLS.getItem(loudCacheSlot(k)), anns: JSON.parse(songLS.getItem("ff1roll-notes-" + k) || "[]").map(x => x.text)}); })()`));
   assert.equal(await app.run("impReaderBackfill()"), 2);
   for (const [b, order] of [["a-song", 1], ["his-title", 2]]) {
     const x = await read("asks", b);
-    assert.deepEqual([x.title, x.order, x.composer, x.mine, x.rev, x.n, x.loud], ["His " + b, order, "Him", "song", 1, 1, null]);
+    assert.deepEqual([x.title, x.order, x.composer, x.mine, x.rev, x.n, x.loud], ["His " + b, order, "Him", "song", 2, 1, null]);
     assert.ok(x.tracks.length === 1 && /wave/i.test(x.tracks[0]) && +x.tracks[0].split(":")[1] > 1, "its wave notes are in: " + x.tracks);
     assert.ok(x.anns.includes("his note") && x.secs > 0);
   }
   const p = await read("plain", "b-song");
-  assert.deepEqual([p.rev, p.tracks, p.secs, p.loud, p.anns], [1, ["pulse1:1"], 6, null, ["loop: 5.1", "his note"]], "marked; its loudness is measured again");
-  assert.equal(app.run(`JSON.parse(songLS.getItem("ff1roll-draft-albums/nes/other/c.mid")).readRev`), undefined);
+  assert.deepEqual([p.rev, p.tracks, p.secs, p.loud, p.anns], [2, ["pulse1:1"], 6, null, ["loop: 5.1", "his note"]], "marked; its loudness is measured again");
+  assert.equal(app.run(`JSON.parse(songLS.getItem("ff1roll-draft-albums/snes/other/c.mid")).readRev`), undefined);
   app.run("idbNsfGet = async () => { throw new Error('opened again'); }");
   assert.equal(await app.run("impReaderBackfill()"), 0, "once");
+});
+
+// Six songs: 1, 3 and 6 a plain note; 2 and 4 play by a driver that asks first; 5 the same, one short sound and no more
+const sixSongs = () => {
+  const note = [...set(0x12, 0xF0), ...set(0x13, 0x40), ...set(0x14, 0x86)], isSong = i => [0xF0, 0x80, 0xFE, i, 0x20];
+  const idle = body => when([0xF0, 0x26, 0xCB, 0x57, 0x20], body), wave = [...set(0x1B, 192), ...set(0x1C, 0x20), ...set(0x1D, 0), ...set(0x1E, 0xC6)];
+  const b = makeRawGBS([0xE0, 0x80, ...ramp, ...set(0x1A, 0x80), RET], [...[0, 2, 5].flatMap(i => when(isSong(i), note)), ...[1, 3].flatMap(i => when(isSong(i), idle(wave))),
+    ...when(isSong(4), idle(when([0xF0, 0x81, 0xFE, 0, 0x20], [...wave, ...set(0x81, 1)]))), RET]);
+  b[4] = 6;
+  return b;
+};
+const player = async () => {
+  const app = await createApp({edition: "player", idb: makeFakeIdb()}), M = {};
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout;
+  for (const f of ["gbs/gbs", "gbs/notes", "nsf/nsf", "nsf/notes", "nsf/midi-write"]) for (const [k, v] of Object.entries(await import("../tools/" + f + ".mjs"))) if (!(k in M)) M[k] = v;
+  Object.assign(M, await import("../tools/gbs/notes.mjs"));
+  app.context.__M = M;
+  app.run("chipModules.cache = Object.assign(chipModules.cache || {}, {gbs: __M}); S.capWorkerOff = true");
+  await app.run("kvOpen()");
+  return app;
+};
+
+test("songs the old reader could not hear are told from those it could", async () => {
+  const g = parse(sixSongs());
+  assert.deepEqual(await Promise.all([1, 2, 3, 4, 5, 6].map(n => gbsLeftOut(g, n, reconstruct))), [false, true, false, true, true, false]);
+  // a note, then a second later a wait for the channel to be over: the old reader waited for ever, and its import refused the song
+  const wait = parse(makeRawGBS([...set(0x11, 0), ...set(0x12, 0xF0), ...set(0x13, 0x40), ...set(0x14, 0xC6), RET], [0xF0, 0x81, 0x3C, 0xE0, 0x81, ...when([0xFE, 60, 0x20], [0xF0, 0x26, 0xCB, 0x47, 0x20, 0xFA]), RET]));
+  assert.equal(await gbsLeftOut(wait, 1, reconstruct), true);
+});
+
+test("an album already on a device gets its left-out songs once, in the file's order; a deleted song stays deleted and his songs stay as they are", async () => {
+  const app = await player(); app.context.__b = sixSongs();
+  await app.run(`(async () => {
+    const was = [{name: "pulse1", notes: [{t: 0, d: 96, p: 60, v: 90, ch: 0}]}];
+    for (const [b, n, order] of [["his-one", 1, 1], ["his-six", 6, 2]]) draftWrite("albums/game-boy/six/" + b + ".mid", {savedStamp: 0, dirty: true, title: "His " + b, order, src: "six.gbs#" + n, zip: "Six.zip", readRev: 1, capture: true, notesRev: 1, ppq: 96, timesig: [4, 4], tempos: [{tick: 0, sec: 0, usq: 500000}], tracks: was});
+    await idbNsfPut("six", __b, {"his-one": {n: 1, secs: 60}, "deleted": {n: 2, secs: 60}, "his-six": {n: 6, secs: 60}}, "gbs");
+  })()`);
+  const his = () => app.run(`JSON.stringify(["his-one", "his-six"].map(b => { const {readRev, ...d} = JSON.parse(songLS.getItem("ff1roll-draft-albums/game-boy/six/" + b + ".mid")); return d; }))`), before = his();
+  app.run("var __put = idbNsfPut; idbNsfPut = async () => { throw new Error('cut short'); }");
+  await app.run("impReaderBackfill()");
+  app.run("idbNsfPut = __put");
+  assert.equal(await app.run("impReaderBackfill()"), 1);
+  const list = JSON.parse(app.run(`JSON.stringify(importDraftKeys().map(k => { const d = JSON.parse(songLS.getItem("ff1roll-draft-" + k)); return [k.split("/").pop(), d.order, d.title, d.src, d.zip, d.readRev, d.capture]; }).sort((a, b) => a[1] - b[1]))`));
+  assert.deepEqual(list.map(x => x[0]), ["his-one.mid", "track-04.mid", "his-six.mid"], "cut short and done again: still one");
+  assert.deepEqual(list[1].slice(2), ["track-04", "six.gbs#4", "Six.zip", 2, true]);
+  assert.equal(his(), before);
+  assert.equal(JSON.parse(await app.run(`(async () => JSON.stringify((await idbNsfGet("six")).tracks["track-04"].n))()`)), 4, "it plays from the file");
+  app.run("idbNsfGet = async () => { throw new Error('opened again'); }");
+  assert.equal(await app.run("impReaderBackfill()"), 0, "once");
+});
+
+test("an album whose game file is not on the device is known, and nothing is added", async () => {
+  const app = await player();
+  app.run(`draftWrite("albums/game-boy/bare/a.mid", {title: "A", capture: true, ppq: 96, timesig: [4, 4], tempos: [], tracks: []})`);
+  assert.equal(await app.run("impReaderBackfill()"), 0);
+  assert.deepEqual(JSON.parse(app.run("JSON.stringify([...S.player.noFile])")), ["game-boy/bare"]);
 });

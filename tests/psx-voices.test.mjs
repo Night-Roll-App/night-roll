@@ -179,7 +179,7 @@ test("PlayStation songs an older reader read wrong are read again by themselves;
   assert.deepEqual([c.p, c.rev, c.title], [[33], 1, "His no-instruments"], "refused now: it stays as it was");
   app.run("chipModules.cache.gbs = __G");
   await app.run("impReaderBackfill()");
-  assert.equal(gbRev(), 1, "the Game Boy song is asked too");
+  assert.equal(gbRev(), 2, "the Game Boy song is asked too");
   app.run("idbNsfGet = async () => { throw new Error('opened again'); }");
   assert.equal(await app.run("impReaderBackfill()"), 0, "once");
 });

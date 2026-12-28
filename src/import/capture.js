@@ -2591,50 +2591,105 @@ export async function impCreditsBackfill() {
 // answers for each song (psfSong's readRev), one album can hold both kinds.
 // Game Boy songs too (#3699): the reader told every driver that all channels play, so some never started an instrument,
 // and played one speed whatever the driver set. gbsReadsAgain runs the song and says whether it heard anything else;
-// the others are only marked. Every Game Boy song's measured loudness is forgotten: the drums sound different.
+// the others are only marked. Every Game Boy song's measured loudness is forgotten: the drums sound different. NES songs
+// (#3707) the same way: a driver that asks $4015 for its samples was told there are none, and cut them itself.
 export const IMP_READ_REV = 1;
-// one Game Boy song for impReaderBackfill: "same" when the reader hears what it always did, else its new capture. The
-// length its file stated is not kept: a song that did not loop ends where it ended, one that did finds its loop again.
-async function impReadGbAgain(sess, tr, key, abort) {
-  const M = sess.M, bytes = tr.bytes || sess.bytes, parsed = M.parseGBS(bytes), was = Math.max(1, tr.secs || 75);
-  const again = await M.gbsReadsAgain(parsed, tr.n, Math.min(300, was), abort);
+const impReadOnce = async (sess, bytes, parsed, slot, secs, stated, abort) => {
+  const w = await capWorkerCapture(sess, {bytes, fileName: "", slot, secs, stated}, () => {}, abort);
+  return w ? w.cap : captureChipTrack(sess.chip, sess.M, parsed, slot, secs, null, stated);
+};
+// one song of a one-file album for impReaderBackfill: "same" when the reader hears what it always did, else its new
+// capture. The length its file stated is not kept: a song that did not loop ends where it ended, one that did finds its
+// loop again.
+async function impReadSlotAgain(sess, tr, key, abort) {
+  const M = sess.M, bytes = tr.bytes || sess.bytes, parsed = CHIPS[sess.chip].parse(M)(bytes), was = Math.max(1, tr.secs || 75);
+  const again = await M[sess.chip === "gbs" ? "gbsReadsAgain" : "nsfReadsAgain"](parsed, tr.n, Math.min(300, was), abort);
   if (again === null) throw new Error("stopped");
   if (!again) return "same";
-  const read = async (secs, stated) => {
-    const w = await capWorkerCapture(sess, {bytes, fileName: "", slot: tr.n, secs, stated}, () => {}, abort);
-    return w ? w.cap : captureChipTrack("gbs", M, parsed, tr.n, secs, null, stated);
-  };
+  const read = (secs, stated) => impReadOnce(sess, bytes, parsed, tr.n, secs, stated, abort);
   const secs = Math.max(12, Math.min(300, Math.ceil(was * 2.5 + 4))), looped = /"loop: \d/.test(songLS.getItem("ff1roll-notes-" + key) || "");
   const cap = looped ? await read(secs, 0) : null;
   return cap && cap.looped ? cap : read(secs, was);
 }
+// The songs of a one-file album the old reader heard nothing in (#3706): left out by the import, or by the playlist in the
+// zip, whose maker listened with the same reader. The album keeps its whole file, so they are read from it now, in the
+// Retro Player only (in the DAW a person picks the songs to capture).
+//  - A song he deleted stays deleted: its slot stays in the record's tracks, and the old reader heard it. A song a
+//    playlist leaves out on purpose was heard too. Sounds (effectOf) are not added.
+//  - Its place is its number in the file: after the nearest lower number that is there. The others keep their order.
+//  - The file names no songs: "Track 12". An import of a zip whose playlist does gives it that name (impHaveSkip, by src).
+// The stub is written before the record: cut short, the song is read once more into the same key. → how many were added.
+async function impReadLeftOut(sess, dir, slug, rec, abort) {
+  const M = sess.M, bytes = rec.bytes, parsed = CHIPS[sess.chip].parse(M)(bytes), have = new Map(), taken = new Map();
+  for (const [base, t] of Object.entries(rec.tracks)) if (!(t && (t.bytes || t.vault))) have.set(t && t.n != null ? t.n : t, base);
+  for (const k of importDraftKeys()) if (k.startsWith(dir) && k.indexOf("/", dir.length) < 0) { try { taken.set(k, JSON.parse(songLS.getItem(draftStoreKey(k)))); } catch (err) { taken.set(k, null); } }
+  const keyOf = base => dir + base + ".mid", there = [...have].filter(([, b]) => taken.get(keyOf(b))).sort((a, b) => a[0] - b[0]);
+  if (!there.length || have.size >= parsed.songs) return 0;
+  const like = taken.get(keyOf(there[0][1])), file = String(like.src || "").replace(/#\d+$/, ""), placed = there.some(([, b]) => taken.get(keyOf(b)).order > 0);
+  let added = 0;
+  for (let n = 1; n <= parsed.songs; n++) {
+    if (have.has(n)) continue;
+    const left = await M.gbsLeftOut(parsed, n, M.reconstruct, abort);
+    if (left === null || abort()) throw new Error("stopped");
+    if (!left) continue;
+    let cap = null;
+    try { cap = await impReadOnce(sess, bytes, parsed, n, 75, 0, abort); if (cap && !cap.looped) cap = await impReadOnce(sess, bytes, parsed, n, 300, 0, abort); } catch (err) { if (abort()) throw err; cap = null; }
+    if (abort()) throw new Error("stopped");
+    const effect = cap && effectOf({secs: cap.secs, looped: !!(cap.looped || cap.loopAnchor), title: ""});
+    if (!cap || effect.isEffect) continue;
+    const name = "track-" + String(n).padStart(2, "0"), src = file ? file + "#" + n : null;
+    let base = name;
+    for (let i = 2; taken.has(keyOf(base)) && !(src && taken.get(keyOf(base)) && taken.get(keyOf(base)).src === src); i++) base = name + "-" + i;
+    const key = keyOf(base), song = parseMidi(cap.bytes.buffer, {trust: true}), tracks = impDraftTracks(song);
+    const at = there.filter(([m]) => m < n).pop(), order = placed ? (at && taken.get(keyOf(at[1])).order || 0) + (n - (at ? at[0] : 0)) / (parsed.songs + 1) : 0;
+    if (cap.loopAnchor) songLS.setItem("ff1roll-notes-" + key, JSON.stringify([{b1: cap.loopAnchor[0], q1: cap.loopAnchor[1], b2: null, q2: null, text: "loop: " + cap.loopTarget[0] + "." + cap.loopTarget[1]}])); else songLS.removeItem("ff1roll-notes-" + key);
+    const doc = {savedStamp: 0, dirty: true, title: name, capture: true, notesRev: NOTES_REV, readRev: IMP_LEFT_REV, ...(order ? {order} : {}), effect: effectStub(effect), ...(src ? {src} : {}),
+      ...Object.fromEntries(["zip", "album", "composer", "creditV"].filter(f => like[f] != null).map(f => [f, like[f]])),
+      ppq: song.ppq, timesig: song.timesig || [4, 4], tempos: song.tempos, tracks};
+    if (!(await draftWriteMarked(key, doc, true))) throw new Error("no room for " + key);
+    await idbNsfPut(slug, null, {[base]: {n, secs: cap.secs}}, sess.chip);
+    if (S.impNotes) S.impNotes.add(key);
+    taken.set(key, doc); added++;
+    await yieldTask();
+  }
+  return added;
+}
+export const IMP_LEFT_REV = 2; // a Game Boy song of an album whose left-out songs were looked for; a new import writes 1, and is looked at next launch
 export const IMP_READ_AGAIN = { // chip → how its stored songs are asked. rev: the reader's own word on one song, the revision that first read its kind right, 0 = always was;
-  // again: the song's new capture, or "same"; ready: false = an older module still in the browser's cache, asked next launch
+  // again: the song's new capture, or "same"; left: the songs its import left out, to: the revision a song has after both; ready: false = an older module still in the browser's cache, asked next launch
   usf: {ext: ".miniusf", libs: true, whole: true, rev: async (M, x, libs) => M.sequenceOfSet(M.loadUSF([x, ...Object.values(libs)])).res.readRev || 0},
   psf: {ext: ".minipsf", ready: M => !!M.pickSEQ, rev: async (M, x, libs) => {
     const chain = await M.loadPSFChain(x.bytes, n => { const f = M.libLookup(libs, n); if (!f) throw new Error("no library file " + n); return f.bytes; }, {name: x.name, inflate: psfInflater()});
     const {ram, ranges} = M.assembleRam(chain);
     return M.psfSong(ram, ranges, x.name).readRev || 0;
   }},
-  gbs: {album: true, ready: M => !!M.gbsReadsAgain, again: impReadGbAgain}, // album: the songs share the album's one file
+  gbs: {album: true, ready: M => !!(M.gbsReadsAgain && M.gbsLeftOut), again: impReadSlotAgain, left: impReadLeftOut, to: IMP_LEFT_REV}, // album: the songs share the album's one file
+  nsf: {album: true, ready: M => !!M.nsfReadsAgain, again: impReadSlotAgain},
 };
 export async function impReaderBackfill() {
   const stubOf = k => { try { return JSON.parse(songLS.getItem(draftStoreKey(k)) || "null"); } catch (err) { return null; } };
-  const due = d => !!d && !!d.capture && !(d.readRev >= IMP_READ_REV);
+  const gbHome = "albums/" + CONSOLE_OF.gbs + "/";
+  let to = IMP_READ_REV; // the revision this album's songs end at
+  const due = d => !!d && !!d.capture && !(d.readRev >= to);
   const busy = () => impRunning() || !!jobsFind("capture", null, true);
   const quietOff = k => { songLS.removeItem(loudCacheSlot(k)); songLS.removeItem(loudCacheSlotOld(k)); };
-  const mark = k => { const d = stubOf(k); if (due(d)) songLS.setItem(draftStoreKey(k), JSON.stringify({...d, readRev: IMP_READ_REV})); };
+  const mark = k => { const d = stubOf(k); if (due(d)) songLS.setItem(draftStoreKey(k), JSON.stringify({...d, readRev: to})); };
   const dirs = {};
   const homes = Object.keys(IMP_READ_AGAIN).map(c => "albums/" + CONSOLE_OF[c] + "/").concat("albums/imports/");
-  for (const k of importDraftKeys()) if (homes.some(h => k.startsWith(h)) && due(stubOf(k))) { const f = folderOf(k); (dirs[f] = dirs[f] || []).push(k); }
+  for (const k of importDraftKeys()) if (homes.some(h => k.startsWith(h)) && (to = k.startsWith(gbHome) ? IMP_LEFT_REV : IMP_READ_REV) && due(stubOf(k))) { const f = folderOf(k); (dirs[f] = dirs[f] || []).push(k); }
   let done = 0;
   for (const [dir, keys] of Object.entries(dirs)) {
     if (busy()) return done;
     await yieldTask();
     const slug = dir.replace(/\/$/, "").split("/").pop(), baseOf = k => k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, "");
-    let rec = null; try { rec = await idbNsfGet(slug); } catch (err) { rec = null; }
+    let rec = null, asked = true; try { rec = await idbNsfGet(slug); } catch (err) { asked = false; }
     const kind = rec && rec.chip, R = IMP_READ_AGAIN[kind];
+    if (PLAYER && asked && keys[0].startsWith(gbHome)) { // its game page says so (player/player.js renderGamePage)
+      const gone = S.player.noFile || (S.player.noFile = new Set());
+      if (!rec || (!rec.bytes && !Object.values(rec.tracks || {}).some(t => t && (t.bytes || t.vault)))) gone.add(dir); else gone.delete(dir);
+    }
     if (!R || (R.libs && !rec.libs) || (R.album && !rec.tracks)) continue; // no files kept: a re-import reads it right
+    to = R.to || IMP_READ_REV;
     let M = null; try { M = await chipModules(kind); } catch (err) { continue; } // the other systems' songs are still read
     if (R.ready && !R.ready(M)) continue;
     const sess = {chip: kind, M, ...(R.album ? {bytes: rec.bytes} : {}), libs: Object.fromEntries(Object.entries(rec.libs || {}).map(([name, bytes]) => [name, {name, bytes}]))};
@@ -2644,9 +2699,11 @@ export async function impReaderBackfill() {
     const ask = x => R.rev(M, {name: x.base + R.ext, bytes: x.tr.bytes}, sess.libs);
     if (R.whole) for (const x of songs.slice(0, 4)) { try { rev = await ask(x); break; } catch (err) { /* the next one */ } }
     try {
+      if (R.left && PLAYER && rec.bytes) done += await R.left(sess, keys[0].slice(0, keys[0].lastIndexOf("/") + 1), slug, rec, busy);
       if (R.whole && !rev) { for (const x of songs) mark(x.k); continue; }
       for (const {k, base, tr} of songs) {
         if (busy()) return done;
+        if ((stubOf(k) || {}).readRev >= IMP_READ_REV) { mark(k); continue; } // read right already: only its album's left-out songs were due
         if (R.again) quietOff(k); // every one of its songs sounds different now
         else if (!R.whole) {
           let r = 0; try { r = await ask({base, tr}); } catch (err) { r = 0; } // refused: it stays as it is
@@ -2682,7 +2739,7 @@ export async function impReaderBackfill() {
         const latest = await draftRead(k); // a title or a mark he changed while the files were saved stays; a deleted song stays gone
         if (!due(latest)) continue;
         const {effect, ...rest} = latest; // its verdict came from the wrong song's length (impEffectsBackfill gives it a new one)
-        if (!(await draftWriteMarked(k, {...rest, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], tempos: parsed.tempos, tracks, readRev: IMP_READ_REV}, true))) return done;
+        if (!(await draftWriteMarked(k, {...rest, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], tempos: parsed.tempos, tracks, readRev: to}, true))) return done;
         done++;
         if (chip.key === k) { chip.key = null; updateChipBtn(); }
         if (S.songKey === k) { // on screen: shown now, or once it stops (impSwapDue)

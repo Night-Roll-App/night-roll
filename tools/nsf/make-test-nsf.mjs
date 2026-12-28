@@ -273,3 +273,15 @@ export function makeScriptNSF(writes, name = "Night Roll script test") {
   out.set(code, 0x80);
   return out;
 }
+
+// An NSF of the given INIT and PLAY machine code (each with its own RTS), at $8000 and $9000;
+// sample: bytes for the sample channel, at $C000.
+export function makeRawNSF(init, play, sample = []) {
+  const out = new Uint8Array(0x80 + (sample.length ? 0x4000 + sample.length : 0x1000 + play.length));
+  out.set(sample, 0x80 + (sample.length ? 0x4000 : 0));
+  out.set([0x4E, 0x45, 0x53, 0x4D, 0x1A, 1, 1, 1, 0x00, 0x80, 0x00, 0x80, 0x00, 0x90]);
+  out[0x6E] = 16639 & 0xFF; out[0x6F] = 16639 >> 8;
+  out.set(init, 0x80);
+  out.set(play, 0x1080);
+  return out;
+}
