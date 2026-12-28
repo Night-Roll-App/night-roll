@@ -128,7 +128,8 @@ export function createGbChipState() {
   };
 }
 
-function makeRun(gbs, song1) { // shared machine state for the sync and async runners
+// old: what a reader before 2026-12-28 heard, for gbsLeftOut alone: every channel plays, a page past the end wraps
+function makeRun(gbs, song1, old = false) { // shared machine state for the sync and async runners
   // ROM is a flat image with the file's data laid at loadAddr; 16K pages
   // are cut from that image ("aligned relative to the load address")
   const end = gbs.loadAddr + gbs.data.length;
@@ -172,7 +173,7 @@ function makeRun(gbs, song1) { // shared machine state for the sync and async ru
   const bus = {
     read(a) {
       if (a < 0x4000) return rom[a];
-      if (a < 0x8000) { const i = (page & pageMask) * 0x4000 + (a - 0x4000); return i < rom.length ? rom[i] : 0xFF; }
+      if (a < 0x8000) { const i = (old ? page % pages : page & pageMask) * 0x4000 + (a - 0x4000); return i < rom.length ? rom[i] : 0xFF; }
       if (a < 0xA000) return vram[a - 0x8000];
       if (a < 0xC000) return xram[a - 0xA000];
       if (a < 0xE000) return wram[a - 0xC000];
@@ -183,6 +184,7 @@ function makeRun(gbs, song1) { // shared machine state for the sync and async ru
       if (a === 0xFF44) return Math.floor(cpu.cycles / 456) % 154;    // LY: a rolling scanline so wait loops terminate
       if (a >= 0xFF10 && a <= 0xFF3F) {
         const v = chip.read(clockNow(), a);
+        if (old && a === 0xFF26) return (v & 0x80) | 0x0F;
         if (a === 0xFF26 && (v & 0x0F) !== 0x0F) differs = true;
         return v;
       }
@@ -260,8 +262,8 @@ function makeRun(gbs, song1) { // shared machine state for the sync and async ru
 
 // The capture a frame at a time — tools/nsf/nsf.mjs createNsfRun for the Game Boy (docs/plans/
 // 2026-11-29-stream-all-chips.md): INIT here, step(k) runs the play calls of k more frames and appends to apuLog.
-export function createGbsRun(gbs, songIndex1Based) {
-  const m = makeRun(gbs, songIndex1Based);
+export function createGbsRun(gbs, songIndex1Based, old = false) {
+  const m = makeRun(gbs, songIndex1Based, old);
   let f = 0;
   return {
     apuLog: m.apuLog, frameSec: m.steady ? 1 / gbs.playRateHz : m.unit / GB_CLOCK,
@@ -313,4 +315,26 @@ export async function gbsReadsAgain(gbs, songIndex1Based, seconds, stop = () => 
     if (now() - last >= budgetMs) { if (stop()) return null; await microYield(); last = now(); }
   }
   return run.differs;
+}
+// Did that reader hear nothing in this song (silence, or a driver that waited for ever) where this one hears notes? Those
+// songs were left out of an album at its import, or of the playlist that came with it. reconstruct: gbs/notes.mjs's.
+// null: stopped.
+export async function gbsLeftOut(gbs, songIndex1Based, reconstruct, stop = () => false, seconds = 30, budgetMs = 12) {
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  let last = now();
+  const hears = async old => {
+    let run; try { run = createGbsRun(gbs, songIndex1Based, old); } catch (err) { return false; }
+    const frames = gbsFrames(run, seconds), step = Math.ceil(frames / 30);
+    while (run.frames < frames) {
+      const to = Math.min(frames, run.frames + step);
+      while (run.frames < to) {
+        try { run.step(1); } catch (err) { return false; }
+        if (now() - last >= budgetMs) { if (stop()) return null; await microYield(); last = now(); }
+      }
+      if (reconstruct(run.apuLog, run.frames, run.frameSec).length) return true;
+    }
+    return false;
+  };
+  const before = await hears(true);
+  return before === null ? null : before ? false : hears(false);
 }

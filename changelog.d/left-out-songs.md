@@ -1,0 +1,2 @@
+- Retro Player: Game Boy albums get the songs that were missing. After the update the app reads them from the game file it kept and puts them at their place in the album; your songs, titles, order and playlists stay, and a song you deleted does not come back. A game whose file is not on the device says so on its page: import it again.
+- Retro Player: NES albums play the drum and voice samples some games lost, and fast noise is no longer too loud. Songs already on your device are read again by themselves after the update.

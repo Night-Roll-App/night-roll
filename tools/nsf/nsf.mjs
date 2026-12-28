@@ -323,3 +323,16 @@ export async function runNSFAsync(nsf, songIndex1Based, seconds, onProgress, bud
   }
   return {apuLog: run.apuLog, frames, frameSec: run.frameSec, prg: run.prg};
 }
+
+// Did a reader before 2026-12-28 hear this song differently (createNsfRun's `differs`)? For songs a device already holds
+// (src/import/capture.js IMP_READ_AGAIN): only these are captured again. null: stopped.
+export async function nsfReadsAgain(nsf, songIndex1Based, seconds, stop = () => false, budgetMs = 12) {
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  const run = createNsfRun(nsf, songIndex1Based), frames = nsfFrames(nsf, seconds);
+  let last = now();
+  while (run.frames < frames && !run.differs) {
+    run.step(1); run.apuLog.length = 0; run.prg.bankLog.length = 0;
+    if (now() - last >= budgetMs) { if (stop()) return null; await microYield(); last = now(); }
+  }
+  return run.differs;
+}

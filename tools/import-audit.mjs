@@ -75,7 +75,8 @@ const gmeRef = (voices, highpass = 0) => ({
   },
 });
 export const REFS = {
-  nsf: gmeRef(5, 90), gbs: gmeRef(4), // voices in RUNNERS' own order: pulse, pulse, triangle / wave, noise, (samples)
+  // maxLag 0: both start an NES song at the same moment, so a repeated bar is never taken for a shift
+  nsf: {...gmeRef(5, 90), maxLag: 0}, gbs: gmeRef(4), // voices in RUNNERS' own order: pulse, pulse, triangle / wave, noise, (samples)
   spc: {
     voices: 8, rate: 32000,
     bin: () => process.env.NR_REF_SPC || path.join(homedir(), ".night-roll-ref", "refspc"),
@@ -183,17 +184,17 @@ function shiftBy(x, lag) { const y = new Float32Array(x.length); for (let i = 0;
 const median = xs => { if (!xs.length) return null; const s = [...xs].sort((x, y) => x - y); return s[s.length >> 1]; };
 
 // ref/ours: {mix: Float32Array, voices: [Float32Array|null]} at one rate
-export function compareRenders(ref, ours, rate, {unpitched = []} = {}) {
+export function compareRenders(ref, ours, rate, {unpitched = [], maxLag = 25} = {}) {
   const F = Math.round(FRAME_SEC * rate);
   const rM = frameDb(ref.mix, F), oM0 = frameDb(ours.mix, F);
   const peak = Math.max(...rM), floor = Math.max(peak - FLOOR_BELOW_PEAK_DB, -90);
   const half = Math.floor(Math.min(rM.length, oM0.length) / 2);
-  const lagF = envLag(rM, oM0, 25);
+  const lagF = envLag(rM, oM0, maxLag);
   // refine to samples at the loudest frame of the first half
   let loud = 0; for (let f = 1; f < half; f++) if (rM[f] > rM[loud]) loud = f;
   // …within an eighth of a frame of where the whole song's envelope, read eight times as finely, puts it: a held note's
   // wave repeats, and its best match alone was often whole periods away (20 ms: every short note then "missing")
-  const E = F >> 3, near = lagF * 8 + envLag(frameDb(ref.mix, E), frameDb(shiftBy(ours.mix, lagF * F), E), 12);
+  const E = F >> 3, near = lagF * 8 + envLag(frameDb(ref.mix, E), frameDb(shiftBy(ours.mix, lagF * F), E), maxLag ? 12 : 4);
   const lag = near * E + sampleLag(ref.mix, shiftBy(ours.mix, near * E), Math.max(0, loud * F - F), E, 4 * F);
   // drift: the lag tracked window by window (2 s), each searched ±3 frames from
   // the last — a free search per half locks onto a repeated bar instead
