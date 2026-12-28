@@ -150,7 +150,17 @@ test("Test this album: its line, its answer; with music on it waits and says so"
   run(`S.playing = true; impCheckNow("nes/good")`); assert.equal(p.line("nes/good"), "Retro tests this album when the music stops.");
   run(`S.playing = false; impCheckNow("nes/good")`); assert.match(p.line("nes/good"), /^Testing /); assert.equal(p.line("nes/same"), "");
   await until(() => /fine/.test(p.line("nes/good")), "its answer"); assert.equal(p.line("nes/good"), "All fine. Retro tested 8 of its 9 songs.");
-  run(`impCheckNow("nes/same")`); await until(() => p.say("nes/same"), "its fault"); assert.equal(p.line("nes/same"), "", "the album's own sentence says it");
+  run(`impCheckNow("nes/same")`); await until(() => p.say("nes/same"), "its fault"); assert.equal(p.line("nes/same"), "Tested just now.");
+  assert.match(p.line("nes/good"), /fine/, "the other album's answer stays");
+  run(`S.playing = true; impCheckNow("nes/same")`); assert.match(p.say("nes/same"), /same tune/, "what is known stays while it waits"); assert.match(p.line("nes/same"), /when the music stops/);
+  const meta = f => run(`playerGameMeta(playerGames().find(g => g.folder === "nes/${f}"))`);
+  assert.match(meta("same"), / · ⚠$/, "its row in the Library points at it"); assert.doesNotMatch(meta("good"), /⚠/);
+});
+test("two new albums with a fault are told in one line, once every album was tested", async () => {
+  const p = await player({"nes/one": nes(4, {notes: tune(0)}), "nes/two": nes(4, {notes: tune(1)})}), run = s => p.app.run(s);
+  run(`S.infoFull = ""; impCheckAdd("nes/one"); impCheckAdd("nes/two")`);
+  await run(`impCheckRun("nes/one")`); assert.equal(run("S.infoFull"), "", "one is still to be tested");
+  await run(`impCheckRun("nes/two")`); assert.equal(run("S.infoFull"), "Something is wrong with 2 new albums: One, Two. Their pages say what.");
 });
 test("a real import: the album is noted and tested after it, the finished screen says what is wrong, a good one stays as it was", async () => {
   const p = await player({}), {app} = p, C = app.context, M = await mods(["nsf/nsf", "nsf/notes", "nsf/midi-write", "nsf/apu-render"]);
@@ -164,5 +174,5 @@ test("a real import: the album is noted and tested after it, the finished screen
   const card = "S.impQueue.albums[0].ui";
   assert.equal(app.run(card + ".wrong.textContent"), ""); assert.equal(app.run(card + ".wrong.style.display"), "none"); assert.equal(app.run(card + ".mark.textContent"), "✓");
   app.run(`songLS.setItem(IMP_CHECKS, JSON.stringify({${JSON.stringify(dir)}: {at: 1, fault: "same", bad: draftKeys().map(k => k.split("/").pop().replace(".mid", "")), tested: draftKeys().length}})); impPlayerPaint()`);
-  assert.match(app.run(card + ".wrong.textContent"), /tune/); assert.equal(app.run(card + ".mark.textContent"), "⚠");
+  assert.match(app.run(card + ".wrong.textContent"), /tune/); assert.equal(app.run(card + ".mark.textContent"), "⚠"); assert.equal(app.run(card + ".rows[0].mark.textContent"), "⚠");
 });

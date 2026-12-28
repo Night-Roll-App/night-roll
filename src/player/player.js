@@ -1277,7 +1277,7 @@ export function playerGameMeta(g, playing, full) { // the grey line under a titl
   const n = g.songs.length, fx = (g.effects || []).length;
   const count = g.tagged && g.tagged.length ? n + (n === 1 ? " track" : " tracks") : n + (n === 1 ? " song" : " songs") + (full && fx ? " · " + fx + (fx === 1 ? " sound effect" : " sound effects") : "");
   if (g.house) return [playing ? "Playing" : "", playerHouseLine(g), count].filter(Boolean).join(" · "); // "Night Roll · 3 songs": no console's name on what is not a game
-  return [playing ? "Playing" : "", full ? g.artist : "", g.system, count].filter(Boolean).join(" · "); // the artist, where the album names one (album.json): on the game's page
+  return [playing ? "Playing" : "", full ? g.artist : "", g.system, count, !full && g.local && impCheckSay(g.folder) ? "⚠" : ""].filter(Boolean).join(" · "); // ⚠: the test of its import found something, its page says what (import/import-check.js); the artist, where the album names one (album.json): on the game's page
 }
 // ---- covers the app draws (plan §3.4): chip files carry no art, so every game gets a square of its own — the system's
 // name, the title's initials, the system's colour along the bottom and one of three faint patterns picked by a hash of
@@ -2166,10 +2166,7 @@ export function playerFolderTitle(dir) { const g = playerGames().find(x => x.loc
 // the game page's line about the test of its import: what is wrong with it, or how a test he asked for goes (Test this album)
 export function playerCheckPaint() {
   const c = S.player.checkLine; if (!c) return;
-  const wrong = impCheckSay(c.dir), text = impCheckLine(c.dir) || wrong;
-  c.el.classList.toggle("wrong", !!wrong && text === wrong);
-  if (c.el.textContent !== text) c.el.textContent = text;
-  c.el.style.display = text ? "" : "none";
+  for (const [el, text] of [[c.el, impCheckSay(c.dir)], [c.sub, impCheckLine(c.dir)]]) { if (el.textContent !== text) el.textContent = text; el.style.display = text ? "" : "none"; }
 }
 function renderGamePage(body, g) {
   const bar = document.createElement("div"); bar.className = "psgamebar";
@@ -2201,9 +2198,9 @@ function renderGamePage(body, g) {
   if (heard.sec > 0) listen.textContent = playerListenGameLine(heard); else listen.style.display = "none";
   const noFile = document.createElement("span"); noFile.className = "psgamelisten"; // capture.js impReaderBackfill found no game file for it
   if (g.local && S.player.noFile && S.player.noFile.has(g.folder)) noFile.textContent = "Import this game again to get all of its songs."; else noFile.style.display = "none";
-  const check = document.createElement("span"); check.className = "psgamecheck"; check.id = "playergamecheck"; check.setAttribute("role", "status"); S.player.checkLine = {el: check, dir: g.local ? g.folder : ""}; // import/import-check.js: what the test of this import found; hidden for a good album
+  const check = document.createElement("span"); check.className = "psgamecheck wrong"; check.id = "playergamecheck"; check.setAttribute("role", "status"); const checkSub = document.createElement("span"); checkSub.className = "psgamecheck"; checkSub.id = "playergametest"; checkSub.setAttribute("role", "status"); S.player.checkLine = {el: check, sub: checkSub, dir: g.local ? g.folder : ""}; // import/import-check.js: what the test of this import found; hidden for a good album
   playerCheckPaint();
-  side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, noFile, check, ...[findLandedLine(g)].filter(Boolean), acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
+  side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, noFile, check, checkSub, ...[findLandedLine(g)].filter(Boolean), acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
   coverAltsOpen(g);
   const songs = document.createElement("div"); songs.className = "pssongs"; songs.setAttribute("role", "list");
   let nowRow = null;
@@ -3142,10 +3139,10 @@ export function initPlayer1() {
   let lastInfo = null, lastKey = null, lastPlaying = null, lastWaiting = false, infoAt = 0;
   setInterval(() => {
     if (S.infoFull !== lastInfo) { lastInfo = S.infoFull; infoAt = Date.now(); $("playerstatus").textContent = /^tap a note$/.test(S.infoFull || "") ? "" : (S.infoFull || ""); } // the DAW's idle hint is an editor's
-    $("playerstatus").classList.toggle("stale", Date.now() - infoAt > 4000);
+    $("playerstatus").classList.toggle("stale", Date.now() - infoAt > (S.infoFull && S.infoFull === S.impCheck.line ? 9000 : 4000)); // what is wrong with a new album comes when he is not waiting for it: longer
     // the sheet covers that line: a fresh one shows under the sheet's tabs too ("nothing to import in that archive"
     // after a hand-over while the Library is open said nothing at all), then goes
-    const sheetLine = Date.now() - infoAt < 6000 ? $("playerstatus").textContent : "";
+    const sheetLine = Date.now() - infoAt < (S.infoFull && S.infoFull === S.impCheck.line ? 9000 : 6000) ? $("playerstatus").textContent : "";
     if ($("playersheetstatus").textContent !== sheetLine) playerSheetSay(sheetLine);
     const moved = S.currentPath !== lastKey;
     if (moved) { const kept = S.blind.at; S.blind.at = null; S.player.np = null; S.player.pausedAt = kept && kept.path === S.currentPath ? kept.sec : 0; S.player.posKey = S.currentPath; } // before the bar reads it: the last song's spot is not this one's

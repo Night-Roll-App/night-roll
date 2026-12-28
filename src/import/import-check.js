@@ -33,9 +33,13 @@ export const IMP_CHECKS = "nr-import-checks"; // {folder: {due: 1, tries} | {at,
 export const CHECK_SONGS = 8, CHECK_MORE = 24, CHECK_SEC = 30, CHECK_NOTE_SEC = 120;
 export const QUIET_MS = 5000, CHECK_SILENT_MS = 60000, FAULT_AGAIN_MS = 20 * 3600 * 1000;
 
-function checksRead() { try { return JSON.parse(songLS.getItem(IMP_CHECKS) || "{}") || {}; } catch (err) { return {}; } }
+function checksRead() { // parsed once per change: the Library asks for every game it lists
+  const raw = songLS.getItem(IMP_CHECKS) || "{}", c = S.impCheck;
+  if (c.raw !== raw) { c.raw = raw; try { c.all = JSON.parse(raw) || {}; } catch (err) { c.all = {}; } }
+  return c.all;
+}
 function checksPut(dir, rec) { // null: forget it
-  const all = checksRead();
+  const all = {...checksRead()};
   if (rec) all[dir] = rec; else if (dir in all) delete all[dir]; else return;
   try { songLS.setItem(IMP_CHECKS, JSON.stringify(all)); } catch (err) { /* full: said this once, not kept */ }
 }
@@ -47,7 +51,7 @@ export function impCheckStale(dir) { // its songs were read again: what was wron
   const r = checksRead()[dir];
   if (r && !r.ok) impCheckAdd(dir);
 }
-function checkForget(dir) { if (S.impCheck.rows && S.impCheck.dir === dir) impCheckStop(true); if (S.impCheck.said && S.impCheck.said.dir === dir) S.impCheck.said = null; }
+function checkForget(dir) { if (S.impCheck.rows && S.impCheck.dir === dir) impCheckStop(true); if (S.impCheck.said === dir) S.impCheck.said = null; delete S.impCheck.answers[dir]; S.impCheck.news = S.impCheck.news.filter(d => d !== dir); }
 
 // the sentence of an album with a fault, "" for every other. Worked out when it is shown: songs he removed or renamed since count as they are now
 export function impCheckSay(dir) {
@@ -58,11 +62,11 @@ export function impCheckSay(dir) {
   const songs = keys.filter(k => bad.has(checkBase(k)) || !draftIsEffect(k));
   return faultSentence(r.fault, wrong.map(songTitleOf), Math.min(songs.length, r.tested - (r.bad.length - wrong.length)), songs.length);
 }
-// the line of a test he asked for (Test this album): what it is doing, then its answer; "" when he asked for none here
+export function impCheckBad(dir, key) { const r = checksRead()[dir]; return !!(r && r.fault && key && r.bad.includes(checkBase(key))); } // this song is one of the wrong ones
+// the line of a test he asked for (Test this album), under the album's sentence if it has one: what it is doing, then its answer; "" when he asked for none here
 export function impCheckLine(dir) {
-  const c = S.impCheck, s = c.said;
-  if (!s || s.dir !== dir) return "";
-  if (s.text) return s.text;
+  const c = S.impCheck;
+  if (c.said !== dir) return c.answers[dir] || "";
   if (checkBusy()) return S.playing || play.waiting ? "Retro tests this album when the music stops." : "Retro tests this album after the import.";
   return c.run && c.dir === dir && c.of ? "Testing song " + Math.min(c.of, c.at + 1) + " of " + c.of + "\u2026" : "Testing this album\u2026";
 }
@@ -72,19 +76,21 @@ const checkPaint = () => { impPlayerPaint(); playerCheckPaint(); };
 
 export function impCheckNow(dir) { // Test this album: at once, before any other
   impCheckStop();
-  S.impCheck.said = {dir, text: ""};
+  S.impCheck.said = dir; delete S.impCheck.answers[dir];
   S.impCheck.rows = null;
-  if (typeof Worker === "undefined") S.impCheck.said.text = "Retro can\u2019t test an album here.";
+  if (typeof Worker === "undefined") { S.impCheck.said = null; S.impCheck.answers[dir] = "Retro can\u2019t test an album here."; }
   else { const r = checksRead()[dir]; checksPut(dir, {...(r || {}), due: 1, tries: 0}); S.impCheck.quietAt = 0; S.impCheck.look = 0; S.impCheck.booted = true; impCheckTick(); }
   checkPaint();
 }
 // from the player's tick, twice a second
 export function impCheckTick(now = Date.now()) {
   const c = S.impCheck;
-  if (checkBusy()) { c.quietAt = now; if (c.run) { impCheckStop(); checkPaint(); } return; }
+  const busy = checkBusy();
+  if (busy !== c.busy) { c.busy = busy; if (c.said) playerCheckPaint(); } // its line: it waits, or it is about to start
+  if (busy) { c.quietAt = now; if (c.run) { impCheckStop(); checkPaint(); } return; }
   if (c.run || !c.booted || typeof Worker === "undefined" || !songLS.ready() || (c.quietAt == null ? (c.quietAt = now) : c.quietAt) + QUIET_MS > now) return;
   if (c.look && c.look > now) return; // nothing was due a moment ago
-  const all = checksRead(), dirs = Object.keys(all).filter(d => all[d].due), asked = c.said && !c.said.text && c.said.dir;
+  const all = checksRead(), dirs = Object.keys(all).filter(d => all[d].due), asked = c.said;
   if (!dirs.length) { c.look = now + 5000; return; }
   impCheckRun(asked && dirs.includes(asked) ? asked : c.rows && dirs.includes(c.dir) ? c.dir : dirs[0]);
 }
@@ -122,16 +128,22 @@ export async function impCheckRun(dir) {
   if (out && out.gone) checksPut(dir, null); else checkDone(dir, out, rec);
 }
 function checkDone(dir, out, rec) { // out: checkAlbum's answer, or null: it could not be tested, and what was known stays
-  const asked = S.impCheck.said && S.impCheck.said.dir === dir && !S.impCheck.said.text ? S.impCheck.said : null;
+  const c = S.impCheck, asked = c.said === dir;
   const {due, tries, ...was} = rec;
   if (out && out.fault) checksPut(dir, {at: Date.now(), fault: out.fault.id, bad: out.fault.at.map(i => checkBase(out.rows[i].k)), tested: out.fault.tested});
   else if (out && out.heard) checksPut(dir, {at: Date.now(), ok: 1});
   else checksPut(dir, was.fault || was.ok ? {...was, at: Date.now()} : null);
   const say = impCheckSay(dir);
-  if (asked && say) S.impCheck.said = null; // the album says it itself now
-  else if (asked) asked.text = out && out.heard ? "All fine. Retro tested " + (out.heard >= out.total ? (out.total === 1 ? "its song." : "all " + out.total + " songs.") : out.heard + " of its " + out.total + " songs.") : "Retro can\u2019t test the sound of this album.";
+  if (asked) c.said = null;
+  if (asked) c.answers[dir] = say ? "Tested just now." : out && out.heard ? "All fine. Retro tested " + (out.heard >= out.total ? (out.total === 1 ? "its song." : "all " + out.total + " songs.") : out.heard + " of its " + out.total + " songs.") : "Retro can\u2019t test the sound of this album.";
   const seen = document.getElementById("importsheet"); // its card says it there
-  if (say && !asked && !was.fault && !(seen && seen.classList.contains("on"))) setInfo(playerFolderTitle(dir) + ": " + say);
+  if (say && !asked && !was.fault && !(seen && seen.classList.contains("on"))) c.news.push(dir);
+  if (c.news.length && !Object.values(checksRead()).some(r => r.due)) { // said once, when every album was tested: one line a fault replaced the one before it
+    const names = c.news.map(playerFolderTitle), n = names.length;
+    c.line = n === 1 ? names[0] + ": " + impCheckSay(c.news[0]) : "Something is wrong with " + n + " new albums: " + names.slice(0, 3).join(", ") + (n > 3 ? " and " + (n - 3) + " more" : "") + ". Their pages say what.";
+    c.news = [];
+    setInfo(c.line);
+  }
   checkPaint();
 }
 

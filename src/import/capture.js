@@ -22,7 +22,7 @@ import { chipModules } from "../audio/chip.js";
 import { CHIPS } from "../audio/chip.js";
 import { captureTrackCore, psfInflater } from "../audio/capcore.js";
 import { capWorkerCapture, capWorkerStop } from "./capwork.js";
-import { impCheckAdd, impCheckStale, impCheckSay } from "./import-check.js";
+import { impCheckAdd, impCheckStale, impCheckSay, impCheckBad } from "./import-check.js";
 import { logErrImpl as logErr } from "../ui/chrome.js";
 import { askCopyText } from "../ui/sheets.js";
 import { draftStoreKey, storageReportLine } from "../platform/storage.js";
@@ -2251,7 +2251,7 @@ export function impPlayerAlbum(a) {
   }
   const wrong = a.st === "done" && S.impQueue && S.impQueue.done ? impCheckSay(impCloudFolder(a.job)) : ""; // what the test of it found (./import-check.js); a good album: nothing
   impPut(u.wrong, wrong); impShow(u.wrong, !!wrong);
-  if (wrong) impPut(u.mark, "⚠");
+  if (wrong) { impPut(u.mark, "⚠"); (u.rows || []).forEach((r, i) => { if (items[i] && impCheckBad(impCloudFolder(a.job), items[i].key)) { impPut(r.mark, "⚠"); r.row.dataset.wrong = "1"; } }); }
   if (!!wrong !== (u.row.dataset.wrong === "1")) u.row.dataset.wrong = wrong ? "1" : "";
   const gerr = a.st === "failed" ? impPlainGame(a) : "";
   impPut(u.err, gerr);
