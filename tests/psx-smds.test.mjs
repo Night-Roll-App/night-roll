@@ -10,7 +10,7 @@ import { psfSong } from "../tools/psx/capture.mjs";
 import { loadPSFChain, assembleRam } from "../tools/psx/psf.mjs";
 import { renderSpu, vabVoices } from "../tools/psx/spu-render.mjs";
 import { makeMidi, channelGroups } from "../tools/psx/notes.mjs";
-import { makeTestSMDS, makeTestWDS, makeTestSmdsPSF, makeTestAKAO, makeTestSEQ, sine } from "../tools/psx/make-test-seq.mjs";
+import { makeTestSMDS, makeTestWDS, makeTestSmdsPSF, makeTestAKAO, makeTestSEQ, makeTestVAB, sine } from "../tools/psx/make-test-seq.mjs";
 
 // a note: velocity, then degree × 19 + the length's slot (6 = 48 ticks, 9 = 24, 1 = 192; 0 = a byte follows)
 const N = (vel, degree, slot, extra) => extra != null ? [vel, degree * 19, extra] : [vel, degree * 19 + slot];
@@ -230,6 +230,7 @@ test("smds glide in a rest has no note to bend: dropped and counted", () => {
 test("psfSong: a SEQ image that also holds the bytes `smds` stays on the SEQ path", () => {
   const ram = new Uint8Array(0x200000);
   ram.set(makeTestSEQ(), 0x1000);
+  ram.set(makeTestVAB().vab, 0x8000); // a SEQ without a bank is refused
   ram.set(makeTestSMDS({tracks: [[0x94, 4, ...N(100, 0, 6), 0x90]]}), 0x40000);
   assert.equal(psfSong(ram, [], "x.psf").kind, "seq");
 });

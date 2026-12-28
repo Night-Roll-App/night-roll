@@ -3152,7 +3152,7 @@ export function initPlayer1() {
   // songs imported before the effect verdict get it once (capture.js impEffectsBackfill); not under a running import
   setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) return; impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {})
     .then(() => impCreditsBackfill()).then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}) // then the composer credits (capture.js impCreditsBackfill: only while the song store is live)
-    .then(() => impReaderBackfill()).then(n => n && impEffectsBackfill().then(() => { if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); })).catch(() => {}); }), 3000); // then the N64 songs an older reader read wrong (capture.js impReaderBackfill)
+    .then(() => impReaderBackfill()).then(n => n && impEffectsBackfill().then(() => { if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); })).catch(() => {}); }), 3000); // then the N64, PlayStation and Game Boy songs an older reader read wrong (capture.js impReaderBackfill)
   // the Library opened while the song store was still opening says "Loading your library…": drawn again once it answers,
   // and when another tab of the web player changed the list
   const libRedraw = () => { if (libShown() && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
