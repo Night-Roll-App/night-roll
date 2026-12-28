@@ -1,0 +1,1 @@
+- Retro Player and captured songs: the volume no longer jumps. A song that begins quietly used to come back far too loud the second time, or after a pause. Now every song is measured whole, a wrong level is found and corrected before it is heard, and while a song plays its volume only ever rises slowly.

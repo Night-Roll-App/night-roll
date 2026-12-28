@@ -3,6 +3,7 @@
 // calls) and the few first-launch helpers only it reads. Song-lifecycle
 // orchestration proper lives in session/song.js; this file is the one
 // place that decides WHICH song a fresh launch opens.
+import { volumeLogRead } from "../audio/volume-log.js";
 import { songPathFromURL } from "../platform/base.js";
 import { setDocTitle } from "../platform/base.js";
 import { titleCaseSlug } from "../model/catalog.js";
@@ -58,6 +59,7 @@ export function boot() {
     // the Debug app's storage.log and a support check read this (AppDelegate.swift StorageLog, plan §7.6)
     // localStorage is scanned once a launch for it (the store's part is fresh each call)
     if (PLAYER && typeof window !== "undefined") {
+      window.nrVolumeLog = volumeLogRead; // Retro Dev's volume.log (audio/volume-log.js): on from the first read
       let raw = null;
       window.nrStorageLine = () => {
         if (S.bootMarks.song != null && S.bootMarks.libraryMs == null) playerLaunchMeasure();
