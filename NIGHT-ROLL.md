@@ -6807,7 +6807,7 @@ Retro Player only (#3827). A kept album is read again once when its reader learn
   again. Every N64, PlayStation and SNES part with one fixed pan was twice as far out. His own pan still counts.
 - **The check.** `tools/n64/player-check.mjs` compares what the player would play with the game's own sound code
   (one rate for both; the emulator plays Nintendo's own drivers about 5 % slow, so those are compared along a stretched time).
-- **What it says and why the limits are so (#3837).** `GOOD`: like 0.7, and 0.1 more than any other song, unless the
+- **What it says and why the limits are so (#3837).** `GOOD`: like 0.7, and 0.1 more than any other song (less where it is nearly exact), unless the
   game's own two are as alike; drift 60 ms + 1.5 ms a second (the SDK's player rounds a tick down to a whole µs, so the
   game runs up to 0.15 % ahead of the written tempo); swing 6 dB, tone 9 dB, side 4 dB. The end of a song is where the
   music ends, not the rest after it, and it lies elsewhere than the start only when it fits clearly better there. The

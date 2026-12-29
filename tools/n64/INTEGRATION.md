@@ -827,14 +827,16 @@ says otherwise, this counts.**
 - *Rate*: ratio 1 is the game's output rate (the DAC register in the save state, `voiceRate`), not the bank's
   sampleRate. A key plays at most 1.99996 times faster than its sample (`MAX_RATIO`).
 - *Volume*: the product below (velocity, sample, cc7, envelope) is squared by the SDK's synthesizer (env.c, `v·v >> 15`);
-  Rare's later synthesizers do not square. `volumeSquared` reads which from the code in memory. The envelope's floor is
-  1/32767 of the squared volume. This was most of the "9–14 dB hot, varies by song".
+  Rare's later synthesizers do not square. `volumeSquared` reads which from the code in memory. The envelope's
+  ramps are straight lines in the volume that is mixed (`mixEnvelope`), not exponential. This was most of the "9–14 dB hot, varies by song".
 - *Effect*: `findRunningFx` reads the running ALFx; the parameter blocks (`findFxParams`) are only a fallback. A section:
   y += ff·x, then x += fb·y, the low-pass over y (pole lpfilter/0x8000), y back to the output tap. cc91 is a cross-fade:
   dry = eqpower[mix], wet = eqpower[127 − mix]; the return goes at full level into both channels.
 - *Instruments*: cc32 is the high half of the program; before any program change a channel has the bank's first
   instrument, channel 9 the bank's percussion instrument (`startOf`; number = instCount).
 - *Channel mask* 0x00FF is the player's start value and silences nothing.
+- *Pinned mask*: a rip can put a constant where the player reads its mask (Banjo-Kazooie's songs per place,
+  `pinnedMask`); before, 85 of its files played every place's music at once.
 - *Tempo*: µs a tick is a whole number, rounded down (inaudible, not modelled). A rip can pin it (`pinnedTick`).
 - *Tracks* that lie in memory after a short song can be a longer song's: `ownTracks` asks the player's ALCSeq.
 

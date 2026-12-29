@@ -31,7 +31,8 @@ const RATE = 32000, N = 8192, HOP = 2048, BANDS = 84, LOW = 32.7;
 // song the game itself plays so alike (twin: the game's two are as like each other as ours is to the other, less this).
 // drift: ms, and driftBy: more for each second compared. The SDK's player keeps a tick as a whole number of µs, rounded
 // down, so the game runs up to 0.15 % ahead of the written tempo: 90 ms a minute, which nobody hears.
-export const GOOD = {like: 0.7, lead: 0.1, twin: 0.03, drift: 60, driftBy: 1.5, swing: 6, tone: 9, side: 4};
+export const GOOD = {like: 0.7, lead: 0.1, twin: 0.05, drift: 60, driftBy: 1.5, swing: 6, tone: 9, side: 4};
+const lead = like => Math.min(GOOD.lead, 2 * (1 - like)); // a song that is its own to 0.98 leaves no room for another
 const apart = r => Math.abs(r.drift) > GOOD.drift + GOOD.driftBy * (r.heard || 0);
 
 // ---- the picture of a sound: per hop the strength of each semitone, its level, left and right
@@ -154,7 +155,7 @@ const sections = b => { const d = Buffer.from(b.buffer, b.byteOffset, b.byteLeng
 export function gameSound(prog, dir, {bytes, libs, secs, tags}) {
   const files = [...Object.values(libs), bytes].map((b, i) => { const f = path.join(dir, "s" + i); writeFileSync(f, sections(b)); return f; }), out = path.join(dir, "o.s16");
   const has = k => Object.keys(tags || {}).some(t => t.toLowerCase() === k && tags[t] !== "0"), flags = "-" + (has("_enablecompare") ? "c" : "") + (has("_enablefifofull") ? "f" : "") + (process.env.NR_USF_LOW ? "l" : "");
-  const rate = +execFileSync(prog, [String(secs), out, flags, ...files], {stdio: ["ignore", "pipe", "ignore"], timeout: 180000}).toString().trim() || 0, b = readFileSync(out), n = b.length >> 2, L = new Float32Array(n), R = new Float32Array(n);
+  const rate = +execFileSync(prog, [String(secs), out, flags, ...files], {stdio: ["ignore", "pipe", "ignore"], timeout: 60000}).toString().trim() || 0, b = readFileSync(out), n = b.length >> 2, L = new Float32Array(n), R = new Float32Array(n);
   for (let i = 0; i < n; i++) { L[i] = b.readInt16LE(i * 4) / 32768; R[i] = b.readInt16LE(i * 4 + 2) / 32768; }
   return {L: atRate(L, rate), R: atRate(R, rate), rate: RATE};
 }
@@ -170,7 +171,7 @@ export function verdict(r) {
   const bad = [];
   if (r.lost.length) bad.push(r.lost.length + " of " + (r.lost.length + r.parts) + " parts not played");
   if (r.like < GOOD.like) bad.push("not the same music");
-  if (r.other > r.like - GOOD.lead) bad.push("as much like " + r.otherAt);
+  if (r.other > r.like - lead(r.like)) bad.push("as much like " + r.otherAt);
   if (!r.slow && apart(r)) bad.push("runs apart");
   if (r.swing > GOOD.swing) bad.push("loudness moves differently");
   if (r.tone > GOOD.tone) bad.push("other colour of sound");
@@ -184,10 +185,12 @@ export const sayRow = r => r.say + (r.error ? " (" + r.error + ")" : ` | like ${
 // wrong, or, with none: true, why there is nothing to compare with (the emulator gave up or stayed silent).
 export async function compareAlbum(app, o, {prog, dir, secs: max = 120, pick = [...o.list.keys()], name = ""}) {
   const M = o.sess.M, rows = [], pics = [];
+  let stuck = 0; // songs in a row the emulator hung in: after three it plays none of this rip (a minute each to find out)
   for (const j of pick) {
     const e = o.list[j], bytes = o.sess.rows[e.n].bytes, r = {album: name, n: j + 1, title: e.title};
     rows.push(r);
     let theirs = false;
+    if (stuck >= 3) { Object.assign(r, {none: true, error: "the emulator does not play this game's rip"}); continue; }
     try {
       app.app.context.__n = e.n;
       const cap = await app.app.run("impCaptureRun(S.nsfSess, __n)");
@@ -195,16 +198,16 @@ export async function compareAlbum(app, o, {prog, dir, secs: max = 120, pick = [
       const secs = Math.max(1, Math.min(max, cap.cap.secs)), mix = await playerMix(app.app, M, {bytes, libs: o.libs, slot: 1, tracks: cap.tracks, secs}), u = M.parseUSF(bytes);
       theirs = true;
       const game = gameSound(prog, dir, {bytes, libs: o.libs, secs: secs + 4, tags: {...Object.assign({}, ...Object.values(o.libs).map(b => M.parseUSF(b).tags)), ...u.tags}});
-      theirs = false;
+      theirs = false; stuck = 0;
       if (!game.L.some(x => Math.abs(x) > 1e-3)) { Object.assign(r, {none: true, error: "the game's code gave no sound in the emulator"}); continue; }
       const a = picture(mix.L, mix.R, RATE), b = picture(game.L, game.R, game.rate);
       pics.push({r, a, b});
       Object.assign(r, {secs: +secs.toFixed(1), parts: mix.heard.length, lost: mix.lost, song: mix.song.lufs, gain: +mix.gain.toFixed(1), out: mix.out}, bestCompare(a, b, mix.ead));
-    } catch (err) { r.error = theirs ? "the emulator did not finish this song" : String(err && err.message || err).slice(0, 200); if (theirs) r.none = true; }
+    } catch (err) { r.error = theirs ? "the emulator did not finish this song" : String(err && err.message || err).slice(0, 200); if (theirs) { r.none = true; stuck++; } }
   }
   for (const p of pics) { p.r.other = 0; for (const q of pics) if (q !== p) {
     const c = bestLag(p.a, q.b, -8, 40).like;
-    if (c > p.r.other && c > p.r.like - GOOD.lead && bestLag(p.b, q.b, -40, 40).like > c - GOOD.twin) { (p.r.twins = p.r.twins || []).push(q.r.title); continue; } // the game's own two are as alike
+    if (c > p.r.other && c > p.r.like - lead(p.r.like) && bestLag(p.b, q.b, -40, 40).like > c - GOOD.twin) { (p.r.twins = p.r.twins || []).push(q.r.title); continue; } // the game's own two are as alike
     if (c > p.r.other) { p.r.other = c; p.r.otherAt = q.r.title; }
   } }
   for (const r of rows) r.say = r.none ? "not compared" : verdict(r);

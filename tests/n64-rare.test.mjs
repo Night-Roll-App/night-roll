@@ -11,7 +11,7 @@ import { inflateRaw, decompress1172, is1172, parseCSeq, cseqNotes, unrollTracks,
          findRareBankFile, readRareBank, isKitInstrument, envelopeGain, renderRare, rareSequenceOfSet, ENV_FLOOR, panGains,
          findFxParams, SdkFx, SMALLROOM_FX, attachGains, parse1172, findRamSequences, miniRamSequence, findSeqFileInRam,
          miniOverrideRegs, findRareBanks, sampleDecay, attachVoiceShapes, SHAPE_LEVELS, findSeqPlayers, maskedChannels, tagSeconds, findSongRows, banksOfFile,
-         volumeSquared, voiceRate, unpackRnc1, rncWhole, findNumberedSongs, findRunningFx, ownTracks } from "../tools/n64/rare.mjs";
+         volumeSquared, mixEnvelope, voiceRate, unpackRnc1, rncWhole, findNumberedSongs, findRunningFx, ownTracks } from "../tools/n64/rare.mjs";
 import { readSmf } from "../tools/capture-diff.mjs";
 import { SparseImage, PJ64_RDRAM, rdramOf } from "../tools/n64/usf.mjs";
 import { sequenceOfSet } from "../tools/n64/capture.mjs";
@@ -834,6 +834,14 @@ test("the volume is squared where the game's own synthesizer squares it, and onl
   assert.ok(Math.abs(plain - 64 / 127) < 0.01 && Math.abs(squared - (64 / 127) ** 2) < 0.01, plain + " " + squared);
 });
 
+test("the envelope as the synthesizer mixes it: straight lines in the volume, or in its square; a note shorter than its attack is heard", () => {
+  const env = {attackTime: 100000, decayTime: 100000, releaseTime: 50000, attackVolume: 127, decayVolume: 63.5}, run = (hold, sq) => { const o = new Float32Array(hold + 52); const n = mixEnvelope(env, 1000, hold, o, sq); return [n, i => +o[i].toFixed(2)]; };
+  let [n, at] = run(300, false);
+  assert.deepEqual([n, at(49), at(99), at(149), at(250), at(324), at(349)], [350, 0.5, 1, 0.75, 0.5, 0.25, 0]);
+  [n, at] = run(300, true); assert.deepEqual([at(49), at(149), at(250)], [0.5, 0.63, 0.25]);
+  [n, at] = run(50, false); assert.deepEqual([n, at(49), at(74)], [100, 0.5, 0.25], "half way up, and down from there");
+});
+
 test("a sample with ratio 1 plays at the game's output rate, not at the rate its bank states; the DAC's rounding is no other rate", () => {
   const at = dac => { const st = bankState(); if (dac) st.write(0x430, Uint8Array.from(le32(dac))); return voiceRate({state: st}, 44100); };
   assert.equal(at(null), 44100);
@@ -865,6 +873,15 @@ test("a rip that pins the µs of a tick plays at that speed", () => {
   const bpm = top => rareSequenceOfSet(seqSet(events, {extra: words, top})).res.tempos.map(t => t.bpm);
   assert.deepEqual(bpm([{offset: PJ64_RDRAM + 0x8104, bytes: Uint8Array.from(le32(0x241907D0))}]), [Math.round(6e9 / (2000 * 96)) / 100]);
   assert.deepEqual(bpm([]), [120]);
+});
+
+test("a rip that pins the player's channel mask plays only those channels", () => {
+  // addiu t7,zero,2 (the word the mini sets) · addiu t9,zero,1 · sllv t8,t9,s7 · and t6,t8,t7
+  const words = {[PJ64_RDRAM + 0x8200]: 0x240F0002, [PJ64_RDRAM + 0x8204]: 0x24190001, [PJ64_RDRAM + 0x8208]: 0x02F9C004, [PJ64_RDRAM + 0x820C]: 0x030F7024};
+  const events = [...tempo(500000), 0, 0xC0, 0, ...note(0, 0, 60, 100, 96), 0, 0xC1, 0, ...note(0, 1, 64, 100, 96), ...END];
+  const keys = top => rareSequenceOfSet(seqSet(events, {extra: words, top})).res.notes.map(n => n.midi);
+  assert.deepEqual(keys([{offset: PJ64_RDRAM + 0x8200, bytes: Uint8Array.from(le32(0x240F0002))}]), [64]);
+  assert.deepEqual(keys([]), [60, 64], "a word of the library is only the library's");
 });
 
 // RNC method 1, one chunk: "ABC", 6 bytes from 3 back, "D". The packer's own rule for the stream: a 16-bit word is opened

@@ -766,6 +766,26 @@ export function pinnedTick(set, ram) {
   return null;
 }
 
+// The channels that sound, when the rip pins them: Banjo-Kazooie's songs hold the music of several places, and the ripper
+// put `addiu tN, zero, <mask>` where the SDK's player reads its channel mask (cseqplayer.c __CSPHandleMIDIMsg:
+// `if (!(seqp->chanMask & (1 << chan)))`). Found by the code after the word the mini sets: li 1, sllv by the channel, and
+// with the same register. → {mask, at} or null
+export function pinnedMask(set, ram) {
+  const g = a => ram.has(a, 4) ? ram.u32(a) : 0;
+  for (const {value: v, addr} of miniOverrideWords(set)) {
+    const rt = (v >>> 16) & 31;
+    if ((v >>> 26 !== 9 && v >>> 26 !== 13) || ((v >>> 21) & 31) || !(v & 0xFFFF)) continue; // addiu / ori rt, zero, imm
+    let one = -1, bit = -1;
+    for (let k = 1; k <= 5; k++) {
+      const w = g(addr + 4 * k), rs = (w >>> 21) & 31, r2 = (w >>> 16) & 31, rd = (w >>> 11) & 31;
+      if ((w & 0xFFE0FFFF) >>> 0 === 0x24000001) one = r2; // li one, 1
+      else if (w >>> 26 === 0 && (w & 0x7FF) === 4 && r2 === one) bit = rd; // sllv bit, one, channel
+      else if (w >>> 26 === 0 && (w & 0x7FF) === 0x24 && bit >= 0 && ((rs === bit && r2 === rt) || (rs === rt && r2 === bit))) return {mask: v & 0xFFFF, at: addr}; // and
+    }
+  }
+  return null;
+}
+
 // A tag's "m:ss(.f)" or seconds, as seconds (null when absent)
 export function tagSeconds(v) {
   if (v == null || v === "") return null;
@@ -1274,11 +1294,11 @@ export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
   const bankIndex = rowBank ? banks.findIndex(b => b.at === rowBank.at) : pickBank(banks, programs);
   const bank = bankIndex >= 0 ? readRareBank(ram, set.rom, banks[bankIndex].at) : null;
   if (bank) bank.sampleRate = voiceRate(set, bank.sampleRate);
-  const pinned = pinnedTick(set, ram);
+  const pinned = pinnedTick(set, ram), only = pinnedMask(set, ram);
   const res = cseqNotes(cs, {maxSeconds, tickUs: pinned && pinned.us, instCount: bank ? bank.instCount : 128, startOf: c => bank ? bank.startOf(c) : null, bendRangeOf: p => { const i = bank && bank.instrument(p); return i ? i.bendRange : 200; }});
   if (e && e.coverage < 1 && !is1172(set.rom.read(e.rom, 2))) res.warnings.push(Math.round((1 - e.coverage) * e.packed) + " of the song's " + e.packed + " bytes are not in the rip (the game never read them while it was ripped); the roll plays what is there");
   if (table) { // a word the mini sets beside its song number (Banjo-Kazooie's Normal/Aquatic, Diddy Kong Racing's per-racer Player Select)
-    const rest = miniOverrideWords(set).filter(w => !(pinned && w.addr === pinned.at) && w.value !== id && decodeLiA1(w.value) !== id);
+    const rest = miniOverrideWords(set).filter(w => !(pinned && w.addr === pinned.at) && !(only && w.addr === only.at) && w.value !== id && decodeLiA1(w.value) !== id);
     if (rest.length && rest.length <= 4) res.warnings.push("this mini also sets " + rest.length + " memory word" + (rest.length > 1 ? "s" : "") + " the roll does not use (" + rest.map(w => "0x" + w.addr.toString(16) + " = 0x" + w.value.toString(16)).join(", ") + "): the roll plays every track of the song");
   }
   if (own && own.how === "first" && own.of > 1) res.warnings.push("CHECK BY EAR: no sequence player in the rip's memory plays or queues any of its " + own.of + " songs, and this mini writes none of them; the roll is the first (0x" + own.addr.toString(16) + "), the library's own — a mini of sound effects looks the same");
@@ -1299,7 +1319,8 @@ export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
   let player = own ? own.player : null;
   if (rows) player = null; // Mario Party's players hold the SDK's start value 0x00FF and channels 8..15 sound (its own note-ons, traced in lazyusf2)
   else if (table) { const masked = findSeqPlayers(ram).filter(p => p.mask != null && p.mask !== 0xFFFF && p.mask !== 0); player = masked.length === 1 ? masked[0] : null; }
-  const muted = maskedChannels(player, res.channels);
+  if (only) player = only;
+  const muted = only ? res.channels.filter(c => !(only.mask & (1 << c))) : maskedChannels(player, res.channels);
   if (muted.length) {
     res.ducked = muted;
     res.notes = res.notes.filter(n => !muted.includes(n.ch));
@@ -1333,7 +1354,7 @@ export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
 // to attackVolume over attackTime, to decayVolume over decayTime (−1 =
 // hold), to silence over releaseTime at the note's end. The envelope
 // mixer moves volume by a per-8-sample multiplier, so each ramp is
-// exponential between its endpoints (floor 1/32767; where the volume is squared, 1/32767 of the square). attackTime is never
+// exponential between its endpoints (floor 1/32767). attackTime is never
 // in the rip (§10) — a 0 attack is what the data leaves; verified by ear
 // against the lazyusf2 renders, not proven. Dry: cc91 is kept as a fact
 // on each note, no reverb is rendered. Mono per track, pan ignored.
@@ -1353,14 +1374,14 @@ export function volumeSquared(ram) {
   }
   return false;
 }
-export function envelopeGain(env, rate, holdSamples, out, floor = ENV_FLOOR) {
+export function envelopeGain(env, rate, holdSamples, out) {
   // out: Float32Array to fill (length ≥ holdSamples + release); returns samples written
-  const A = Math.max(floor, (env.attackVolume || 0) / 127), D = Math.max(floor, (env.decayVolume || 0) / 127);
+  const A = Math.max(ENV_FLOOR, (env.attackVolume || 0) / 127), D = Math.max(ENV_FLOOR, (env.decayVolume || 0) / 127);
   const ta = Math.max(0, Math.round(((env.attackTime || 0) / 1e6) * rate));
   const hold = env.decayTime == null || env.decayTime < 0 || env.decayTime === 0x7FFFFFFF;
   const td = hold ? Infinity : Math.max(0, Math.round((env.decayTime / 1e6) * rate));
   const tr = Math.max(1, Math.round(((env.releaseTime || 0) / 1e6) * rate));
-  let i = 0, level = floor;
+  let i = 0, level = ENV_FLOOR;
   // attack
   if (ta > 0) { const r = Math.pow(A / level, 1 / ta); for (let k = 0; k < ta && i < holdSamples && i < out.length; k++, i++) { level *= r; out[i] = level; } }
   level = i >= ta ? A : level;
@@ -1374,8 +1395,22 @@ export function envelopeGain(env, rate, holdSamples, out, floor = ENV_FLOOR) {
     }
   }
   // release from wherever the note was
-  const r = Math.pow(floor / level, 1 / tr);
+  const r = Math.pow(ENV_FLOOR / level, 1 / tr);
   for (let k = 0; k < tr && i < out.length; k++, i++) { level *= r; out[i] = level; }
+  return i;
+}
+// What the game's synthesizer does with that envelope: each ramp a straight line in the volume it mixes with, the square
+// where it squares (#3837: with the exponential ramps above every attack came late and every release was over at once;
+// a harp of short notes with a 0.1 s attack was silent). envelopeGain stays for the instrument packs (tools/instruments).
+export function mixEnvelope(env, rate, holdSamples, out, squared) {
+  const law = v => { const x = Math.max(0, v || 0) / 127; return squared ? x * x : x; }, A = law(env.attackVolume), D = law(env.decayVolume);
+  const len = us => Math.max(0, Math.round((us || 0) / 1e6 * rate)), hold = env.decayTime == null || env.decayTime < 0 || env.decayTime === 0x7FFFFFFF;
+  const ta = len(env.attackTime), td = hold ? 0 : len(env.decayTime), end = Math.min(holdSamples, out.length), tr = Math.max(1, len(env.releaseTime));
+  const at = i => i < ta ? A * (i + 1) / ta : hold ? A : i < ta + td ? A + (D - A) * (i + 1 - ta) / td : D;
+  let i = 0;
+  for (; i < end; i++) out[i] = at(i);
+  const from = i ? out[i - 1] : 0;
+  for (let k = 1; k <= tr && i < out.length; k++, i++) out[i] = from * (1 - k / tr);
   return i;
 }
 
@@ -1566,7 +1601,7 @@ export function prepareRare(result, opts = {}) {
     const i0 = Math.floor(t0 * sampleRate), iOff = Math.floor(tickSeconds(tempos, n.tick + n.dur) * sampleRate);
     const holdSamples = Math.max(1, iOff - i0);
     const envBuf = new Float32Array(holdSamples + Math.round(((env.releaseTime || 0) / 1e6) * sampleRate) + 2);
-    const len = envelopeGain(env, sampleRate, holdSamples, envBuf, squared ? Math.sqrt(ENV_FLOOR) : ENV_FLOOR);
+    const len = mixEnvelope(env, sampleRate, holdSamples, envBuf, squared);
     const pcm = smp.pcm, L = smp.loopEnd, loopStart = smp.loopStart;
     // volume changes under the note (n.gain: the channel volume from t ticks in) step the voice's level
     let gain = null, gi = 0, gNow = 1;
@@ -1593,7 +1628,7 @@ export function prepareRare(result, opts = {}) {
         }
         const p0 = pos | 0, f = pos - p0, a = pcm[p0], b = p0 + 1 < L ? pcm[p0 + 1] : smp.looping ? pcm[loopStart] : 0;
         if (gain) { while (gi + 1 < gain.length && i >= gain[gi + 1].i) gi++; gNow = gain[gi].l; }
-        const v = (a + (b - a) * f) * (squared ? (base * envBuf[k] * gNow) ** 2 : base * envBuf[k] * gNow);
+        const v = (a + (b - a) * f) * envBuf[k] * (squared ? (base * gNow) ** 2 : base * gNow);
         if (v !== 0 && B) {
           if (!bufL) { bufL = B.l = new Float32Array(B.len); if (stereo) bufR = B.r = new Float32Array(B.len); }
           bufL[i - off] += v * dL; if (stereo) bufR[i - off] += v * dR;
