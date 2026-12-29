@@ -1981,8 +1981,20 @@ code; until then the box is documented as-is (help sheet, folder entry).
 Bach Prelude in C (piano, tracks arpeggio/tenor/bass), Gymnopédie No. 1
 (full 78 bars, verified against Mutopia's edition), Für Elise (A
 section, 31 bars incl. the written-out repeat), Moonlight Sonata first
-movement (agent in progress). Generator scripts were not committed (the
-Bach precedent). Known drift: albums/manifest.json's imports albums are
+movement. Generator scripts were not committed (the Bach precedent), but
+Moonlight's is: tools/make-moonlight.mjs.
+
+Where the notes come from (2026-12-30, #3914), the licence as the source states it:
+
+| Song | Source | Stated licence |
+|---|---|---|
+| Moonlight, 1st mvt | First edition, Vienna, Gio. Cappi, 1802 (plate 879), scan BnF btv1b10074465f on Wikimedia Commons | "Public domain" |
+| Für Elise, A section | Mutopia-2015/08/18-931 (after Breitkopf & Härtel 1888) | "Public Domain" |
+| Gymnopédie No. 1 | "entered from the score" (which one is not recorded); equal, note for note, to Mutopia-2014/12/14-37 | "Public Domain" |
+| Prelude in C | written out from a chord table in a script (commit 660b329a); no edition is recorded | none to state |
+
+Moonlight came until then from craigsapp/beethoven-piano-sonatas, which names no licence. The Prelude is not the
+printed text: against Mutopia-2011/09/12-5 bars 1-17 are an octave low and bars 33-34 keep the old figure. Not changed here. Known drift: albums/manifest.json's imports albums are
 in in-app order, `node tools/build_manifest.mjs` would re-sort them —
 the starters were inserted by hand to avoid a 300-line reorder; decide
 whether the tool or the app owns the order.
