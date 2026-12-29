@@ -1,0 +1,3 @@
+- The Prelude in C starter is now what Bach wrote, entered from an old print (1883): bars 1 to 17 sound an octave higher than before, and bars 33 and 34 have their runs. Its notes on the chords are checked and mended too.
+- Für Elise has the six left-hand notes it lacked in bars 21 to 23, where the two hands take turns.
+- About says which old print each starter comes from. A copy of a starter that you saved stays as it is.

@@ -29,7 +29,7 @@
   {"at":[20,1],"to":[20,3],"type":"chord","chord":"Am","note":"i"},
   {"at":[21,1],"to":[21,3],"type":"chord","chord":"E","note":"V, bare: E–E–E in the bass and B on top, no third — a half cadence"},
   {"at":[22,1],"to":[23,3],"type":"section","label":"Hovering on E"},
-  {"at":[22,1],"text":"Two bars of E and D# alone, with one leap up to E6: the pickup figure stretched out, with rests, before the theme returns."},
+  {"at":[22,1],"text":"Two bars of E and D# alone, passed from hand to hand, with one leap up to E6: the pickup figure stretched out before the theme returns. The left hand starts it, with the E that ends bar 21."},
   {"at":[24,1],"to":[31,3],"type":"section","label":"Theme, last time"},
   {"at":[25,1],"to":[25,3],"type":"chord","chord":"Am"},
   {"at":[26,1],"to":[26,3],"type":"chord","chord":"E/G#"},

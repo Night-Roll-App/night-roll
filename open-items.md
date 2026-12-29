@@ -1981,20 +1981,21 @@ code; until then the box is documented as-is (help sheet, folder entry).
 Bach Prelude in C (piano, tracks arpeggio/tenor/bass), Gymnopédie No. 1
 (full 78 bars, verified against Mutopia's edition), Für Elise (A
 section, 31 bars incl. the written-out repeat), Moonlight Sonata first
-movement. Generator scripts were not committed (the Bach precedent), but
-Moonlight's is: tools/make-moonlight.mjs.
+movement. Three are written by a script that holds the notes bar by bar: tools/make-moonlight.mjs,
+make-bach-prelude.mjs, make-fur-elise.mjs (tests/starter-sources.test.mjs ties the .mid to them).
 
-Where the notes come from (2026-12-30, #3914), the licence as the source states it:
+Where the notes come from (2026-12-30, #3914 and #3921), the licence as the source states it. The scans are on Wikimedia
+Commons, which marks each "Public domain"; the links stand in the scripts:
 
-| Song | Source | Stated licence |
+| Song | Source | Compared with |
 |---|---|---|
-| Moonlight, 1st mvt | First edition, Vienna, Gio. Cappi, 1802 (plate 879), scan BnF btv1b10074465f on Wikimedia Commons | "Public domain" |
-| Für Elise, A section | Mutopia-2015/08/18-931 (after Breitkopf & Härtel 1888) | "Public Domain" |
-| Gymnopédie No. 1 | "entered from the score" (which one is not recorded); equal, note for note, to Mutopia-2014/12/14-37 | "Public Domain" |
-| Prelude in C | written out from a chord table in a script (commit 660b329a); no edition is recorded | none to state |
+| Moonlight, 1st mvt | First edition, Vienna, Gio. Cappi, 1802 (plate 879), scan BnF btv1b10074465f | Durand 1915 |
+| Prelude in C | Bischoff's critical edition, Leipzig, Steingräber, 1883, pages 8-9 | Bach's fair copy (bars 1-21) and Mutopia-2011/09/12-5 ("Public Domain"): equal |
+| Für Elise, A section | Beethoven's Werke, Breitkopf & Härtel, 1888, Serie 25 No. 298 | Mutopia-2015/08/18-931 ("Public Domain"): equal; the first print of 1867 has two slips |
+| Gymnopédie No. 1 | "entered from the score" (which one is not recorded) | Satie's own edition, Paris, 1895, scan BnF btv1b520000770, and Mutopia-2014/12/14-37 ("Public Domain"): equal, all 78 bars |
 
-Moonlight came until then from craigsapp/beethoven-piano-sonatas, which names no licence. The Prelude is not the
-printed text: against Mutopia-2011/09/12-5 bars 1-17 are an octave low and bars 33-34 keep the old figure. Not changed here. Known drift: albums/manifest.json's imports albums are
+Until #3921 the Prelude was written out from a chord table (bars 1-17 an octave low, bars 33-34 the old figure) and Für Elise
+lacked six left-hand notes in bars 21-23. The Prelude has 35 bars: Schwencke's extra bar after bar 22 is not Bach's. Known drift: albums/manifest.json's imports albums are
 in in-app order, `node tools/build_manifest.mjs` would re-sort them —
 the starters were inserted by hand to avoid a 300-line reorder; decide
 whether the tool or the app owns the order.
@@ -2950,7 +2951,7 @@ untested; Claude-by-API-key backend for users · 19 MIDI input
 **Starter content (2026-09-26 night):** `albums/starters/` holds
 Bach's Prelude in C (BWV 846) — 35 bars, three voices, 35 chord labels
 with notes on the interesting bars, six sections, key/tempo/meter —
-generated from the score's chord table and annotated by Claude as demo
+entered from an old print (tools/make-bach-prelude.mjs; until 2026-12-30 from a chord table) and annotated by Claude as demo
 material at Josh's request (the analysis rule is about HIS music). The
 Starters album shows on the site too (public domain) and is the only
 album the packager ships. Since done: four starters (bach, fur-elise,
