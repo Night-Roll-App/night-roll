@@ -86,7 +86,8 @@ async function albumOpenIdx(run, idx) {
   const stale = () => S.albumRun !== run || run.gen !== gen;
   // loadSong SAYS a failed open and answers false (it does not throw): read on as a success, the song before stayed
   // open and play(0) below started it under the new song's name (Josh, Retro, 2026-12-03: "it's still playing Für Elise")
-  const go = PLAYER ? await impReadFirst(path, stale) : true; // a song an older reader read wrong is read again before it sounds (import/read-again.js)
+  let go = PLAYER ? impReadFirst(path, stale) : true; // a song an older reader read wrong is read again before it sounds (import/read-again.js)
+  if (go !== true) go = await go; // no await for nothing: loadSong stops the last song in the tap's own task, before the bar is drawn (player.js playerQueueStart)
   if (stale()) return;
   let fail = null;
   try { if ((await loadSong(path)) === false) fail = new Error(String(S.infoFull || "").replace(/^couldn't open .*? — /, "") || "it did not open"); }

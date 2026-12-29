@@ -1,7 +1,7 @@
 // tools/prepush.mjs: the red-main gate (redMainCheck) with a fake gh.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { redMainCheck } from "../tools/prepush.mjs";
+import { redMainCheck, branchRefs, gatedRefs, BRANCH_CHECKS } from "../tools/prepush.mjs";
 
 const URL = "https://github.com/Night-Roll-App/night-roll/actions/runs/42";
 const fakeGh = (conclusion, calls = []) => args => {
@@ -49,4 +49,12 @@ test("failed-jobs lookup failing still refuses", () => {
   const r = redMainCheck(gh, {});
   assert.equal(r.allow, false);
   assert.doesNotMatch(r.message, /failed jobs/);
+});
+
+test("a push to a pull request's branch gets the quick checks; main has its own gate; a delete, a tag and another commit get none", () => {
+  const h = "a".repeat(40), z = "0".repeat(40), line = (sha, ref) => `refs/heads/x ${sha} ${ref} ${z}\n`;
+  assert.deepEqual(branchRefs(line(h, "refs/heads/fix-it"), h), ["refs/heads/fix-it"]);
+  for (const [sha, ref] of [[h, "refs/heads/main"], [z, "refs/heads/fix-it"], [h, "refs/tags/v1"], ["b".repeat(40), "refs/heads/fix-it"]]) assert.deepEqual(branchRefs(line(sha, ref), h), []);
+  assert.equal(gatedRefs(line(h, "refs/heads/main")).length, 1);
+  assert.deepEqual(BRANCH_CHECKS.map(c => c[1].find(a => /\.mjs$/.test(a))), ["tools/gen-manifests.mjs", "tools/parity-check.mjs", "tests/lint-tests.test.mjs"]);
 });

@@ -91,10 +91,21 @@ test("the count is of the whole game, also after a second start; one that could 
   assert.equal(app.run(`impReadSay("n64/his")`), "3 songs were read again. 1 could not be read again and plays as before.");
 });
 
+test("the tap draws the new song's bar at 0, also when the song is read again first: never the last song's spot, playing or paused", async () => {
+  for (const was of ["S.playing = true; S.playOffset = 40; S.playT0 = S.audio.currentTime; S.loopSeg = {start: 0, end: 100}", "S.playing = false; S.player.pausedAt = 40"]) {
+    const app = await start({"n64/his": {n: 2, tables: true}}, "__slow = 30;"), last = "albums/originals/x/long.mid", his = key("n64/his", 1);
+    app.run(`S.song = {ppq: 480, tempos: [{tick: 0, usq: 500000, sec: 0}], timesig: [4, 4], tracks: []}; S.songEndTick = 480 * 200; S.currentPath = S.songKey = ${S(last)}; ensureAudio(); ${was}; playerProgress()`);
+    assert.ok(app.run("S.player.shown.sec") >= 40, "the last song's spot is on the bar");
+    app.run(`playerQueueStart([["", ${S(last)}], ["", ${S(his)}]], 1)`);
+    assert.deepEqual(JSON.parse(app.run("JSON.stringify([S.player.shown, play.waiting])")), [{key: his, sec: 0}, true], was);
+    app.run("playCancel(); __slow = 0"); await app.run("S.readAgain.run");
+  }
+});
+
 test("a second tap while it is read takes the play back; another song tapped meanwhile wins", async () => {
   const app = await start({"n64/his": {n: 2, tables: true}}, "__slow = 30;");
   const go = app.run(`S.currentPath = ${S(key("n64/his", 1))}; impReadFirst(S.currentPath)`);
-  await new Promise(r => setTimeout(r, 80)); assert.equal(app.run("play.waiting"), true); app.run("playCancel()");
+  await until(Object.assign(() => log(app).length, {app})); assert.equal(app.run("play.waiting"), true); app.run("playCancel()"); // it is in hand
   assert.equal(await go, false); assert.equal(app.run("!!S.readAgain.cover"), true, "the old notes stay off the screen while it is still read"); app.run("__slow = 0"); await app.run("S.readAgain.run");
   assert.equal((await stub(app, "n64/his", 1)).readRev, 3, "it is read all the same");
 });

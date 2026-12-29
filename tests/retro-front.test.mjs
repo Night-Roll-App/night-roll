@@ -9,9 +9,10 @@ const read = f => readFileSync(new URL("../" + f, import.meta.url), "utf8");
 const J = (app, expr) => JSON.parse(app.run("JSON.stringify(" + expr + ")"));
 const DAY = 864e5, NOW = Date.UTC(2026, 11, 25, 12);
 const TREE = "const __all = (el, out = []) => { for (const c of (el && el.children) || []) if (c && typeof c === 'object') { out.push(c); __all(c, out); } return out; };";
-// made-up games in the store as an import leaves them: {folder: songs}
+// made-up games in the store as an import leaves them: {folder: songs}. readRev: read by today's reader, whatever its number;
+// without it they are an older reader's songs, which are read again before they sound (import/read-again.js) and say Loading
 const stubs = games => Object.fromEntries(Object.entries(games).flatMap(([dir, n]) => Array.from({length: n}, (_, i) =>
-  ["ff1roll-draft-albums/" + dir + "/s" + (i + 1) + ".mid", JSON.stringify({title: "Song " + (i + 1), capture: true, order: i + 1, composer: "Ada Kessler", creditV: 1})])));
+  ["ff1roll-draft-albums/" + dir + "/s" + (i + 1) + ".mid", JSON.stringify({title: "Song " + (i + 1), capture: true, readRev: 99, order: i + 1, composer: "Ada Kessler", creditV: 1})])));
 const K = (dir, i) => "albums/" + dir + "/s" + i + ".mid";
 const heard = songs => ({"nr-listen": JSON.stringify({v: 1, songs})});
 async function player(storage = {}) {

@@ -1,0 +1,1 @@
+- Retro Player: when you tap a song, the bar starts at 0 at once again. For a few days it could show the last song's place for a moment.

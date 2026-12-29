@@ -4214,6 +4214,9 @@ line (24) — plus regressions pushed without running the suite. The fixes:
   not fetched. Songs/docs-only pushes skip the suite, as CI does. `git push --no-verify`
   skips it. The app's Save never meets it: Save writes through GitHub's REST API
   from the browser, not git. The Playwright suite stays CI-only.
+  **Any other branch** (a pull request merges on GitHub, where no hook runs): a push of the
+  checked-out commit runs `gen-manifests --check`, `parity-check` and the test lint, under a
+  second in all (`BRANCH_CHECKS`; 2026-12-30: five merges had left all three red).
   **Red-main gate:** a push to main is also refused while main's latest completed
   `tests` run on GitHub is red (`gh run list -R Night-Roll-App/night-roll --branch main
   --workflow tests --status completed --limit 1`, argv, 5 s timeout, nothing cached; a
