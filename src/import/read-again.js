@@ -144,42 +144,49 @@ export async function impReadFirst(path, stale = () => false) {
   if (!PLAYER || !songLS.ready() || !impReadDue(path) || readBusy()) return true;
   stop(); // the song before: it would go on under this one's name
   const gen = ++play.gen, t0 = Date.now();
-  let said = null;
   play.waiting = true;
-  readCover(path);
   r.want = {dir: folderOf(path), key: path};
   impReaderBackfill();
-  while (impReadDue(path) && r.run && !readBusy() && !stale() && play.gen === gen && Date.now() - t0 < READ_WAIT_MS) {
-    const p = r.at && r.at.key === path ? Math.round(r.at.p * 100) : 0, text = "Reading this song again with the new version… " + p + "%";
-    if (text !== said && Date.now() - t0 >= READ_SAY_MS) setInfo(said = text);
-    await new Promise(f => setTimeout(f, 60));
-  }
-  const mine = play.gen === gen;
+  readCover(path);
+  while (impReadDue(path) && r.run && !readBusy() && !stale() && play.gen === gen && Date.now() - t0 < READ_WAIT_MS) await new Promise(f => setTimeout(f, 60));
+  const mine = play.gen === gen, late = impReadDue(path) && Date.now() - t0 >= READ_WAIT_MS;
   if (mine) { play.waiting = false; r.pause = Date.now() + 1500; } // from here to its first sound nothing else is read
-  if (said !== null && S.infoFull === said) setInfo("");
   if (S.impSwap && S.impSwap.from === path && S.impSwap.to === path) S.impSwap = null; // the caller opens it now
-  if (impReadDue(path) && Date.now() - t0 >= READ_WAIT_MS) logDebug("read again: " + path + " took over " + READ_WAIT_MS / 1000 + " s; it plays as it was");
+  if (late) logDebug("read again: " + path + " took over " + READ_WAIT_MS / 1000 + " s; it plays as it was");
   return mine && !stale();
 }
-// The notes, voices and times on screen are the song's before this one, or this one's wrong ones: gone until it is open
-// (css .playerreading). It lifts by itself, whoever the tap went to.
+// The words, and the notes, voices and times on screen gone (css .playerreading): they are the song's before this one, or
+// this one's wrong ones. Until the song is read and open; a play he took back keeps them too, for the reading goes on.
 function readCover(path) {
-  const cl = document.body && document.body.classList; if (!cl) return;
-  const t0 = Date.now(), look = () => {
-    const waits = play.waiting && S.currentPath === path && impReadDue(path), opening = S.currentPath === path && S.songKey !== path && Date.now() < S.readAgain.pause;
-    if ((waits || opening) && Date.now() - t0 < READ_WAIT_MS + 2000) setTimeout(look, 50); else cl.remove("playerreading");
+  const r = S.readAgain, cl = document.body && document.body.classList, t0 = Date.now(), mine = r.cover = {};
+  let said = null, old = S.song, read = 0; // old: the notes last seen while it was due; the new ones are another object
+  const look = () => {
+    if (r.cover !== mine) return; // another song's now
+    const here = S.currentPath === path && !S.playing && Date.now() - t0 < READ_WAIT_MS, reads = here && impReadDue(path) && !!r.run && !readBusy();
+    if (reads) { old = S.song; read = Date.now(); }
+    if (reads || (here && S.song === old && Date.now() - read < 1500)) {
+      const a = r.said[folderOf(path)], text = "Reading this song again with the new version…" + (a && a.wrong ? " " + a.done + " of " + a.total + " songs done." : "");
+      if (reads && (text !== said || !S.infoFull) && Date.now() - t0 >= READ_SAY_MS) setInfo(said = text);
+      setTimeout(look, 50); return;
+    }
+    r.cover = null;
+    if (cl) cl.remove("playerreading");
+    if (said !== null && S.infoFull === said) setInfo("");
   };
-  cl.add("playerreading"); look();
+  if (cl) cl.add("playerreading");
+  look();
 }
+// this album has songs to look at again: its page keeps room for the line, so nothing moves when it comes or goes
+export const impReadRoom = dir => PLAYER && (!!S.readAgain.said[dir] || importDraftKeys().some(k => folderOf(k) === dir && impReadDue(k)));
 // the game page's line about its songs, "" when there is nothing to say
 export function impReadSay(dir) {
   const r = S.readAgain, a = r.said[dir];
   if (!a || !a.wrong) return "";
   const n = (x, one) => x + " " + one + (x === 1 ? "" : "s");
   if (!a.over) return (r.held ? "After the import, Retro goes on reading this game’s songs again: " : "Reading this game’s songs again with the new version: ") + a.done + " of " + a.total + ".";
-  const kept = a.total - a.changed;
-  return !a.changed ? "" : a.failed ? n(a.changed, "song") + (a.changed === 1 ? " was" : " were") + " read again. " + (a.failed === 1 ? "1 could not be read again and plays as before." : a.failed + " could not be read again and play as before.")
-    : kept > 0 ? n(a.changed, "song") + (a.changed === 1 ? " was" : " were") + " read again." : a.total === 1 ? "Its song was read again." : "All " + a.total + " songs were read again.";
+  const n1 = a.whole ? a.total - a.failed : a.changed, was = n1 === 1 ? " was" : " were"; // whole: every song of such an album is read again
+  return !n1 ? "" : (n1 === a.total ? (n1 === 1 ? "Its song was" : "All " + n1 + " songs were") : n(n1, "song") + was) + " read again."
+    + (!a.failed ? "" : a.failed === 1 ? " 1 could not be read again and plays as before." : " " + a.failed + " could not be read again and play as before.");
 }
 // from the player's tick: an import that held the reading up is over
 export function impReadTick() { const r = S.readAgain; if (r.held && !r.run && !readBusy()) impReaderBackfill(); }
@@ -187,7 +194,7 @@ export function impReadTick() { const r = S.readAgain; if (r.held && !r.run && !
 // → how many songs changed. One run at a time; a second call waits for the one under way
 export function impReaderBackfill() {
   const r = S.readAgain;
-  if (!r.run) r.run = readRun().finally(() => { r.run = null; r.at = null; });
+  if (!r.run) r.run = readRun().finally(() => { r.run = null; });
   return r.run;
 }
 async function readRun() {
@@ -288,10 +295,11 @@ async function readOpen(dir, keys) {
   let rev = null;
   if (R.whole) for (const x of songs.slice(0, 4)) { try { rev = await a.ask(x.k, x.tr); break; } catch (err) { /* the next one */ } }
   if (R.whole && !rev) { for (const k of a.all) readMark(k, a.to); a.todo = []; } else a.todo = a.all.filter(k => dueTo(k, IMP_READ_REV));
-  a.told = r.said[dir] || (r.said[dir] = {total: a.todo.length, done: 0, changed: 0, failed: 0, wrong: !!rev, over: false});
+  const its = importDraftKeys().filter(k => folderOf(k) === dir); // counted against the whole game: a second start goes on counting
+  a.told = r.said[dir] || (r.said[dir] = {total: its.length, done: its.length - a.todo.length, changed: 0, failed: its.filter(k => (stubOf(k) || {}).readBad).length, whole: !!rev, wrong: !!rev, over: false});
   return a;
 }
-const readMark = (k, to) => { if (dueTo(k, to)) songLS.setItem(draftStoreKey(k), JSON.stringify({...stubOf(k), readRev: to})); };
+const readMark = (k, to, more) => { if (dueTo(k, to)) songLS.setItem(draftStoreKey(k), JSON.stringify({...stubOf(k), readRev: to, ...more})); };
 // its measured level belongs to the sound the old reader made: kept by the song's file (chip.js chipLoudPending), once by its name
 function readQuietOff(a, k, tr) {
   const h = tr.bytes ? loudFileHash(tr.bytes) + ":1" : (a.hash = a.hash || loudFileHash(a.rec.bytes)) + ":" + tr.n;
@@ -302,7 +310,6 @@ export const READ_TRIES = 2; // a reader that died in a song (no memory) is aske
 // one song → "changed" | "same" | "failed" (it plays as it was) | "full"; throws when it was stopped
 async function readSong(a, k, abort) {
   const {R, sess, kind} = a, tr = a.tracks.get(k), r = S.readAgain;
-  r.at = {key: k, p: 0};
   if (!dueTo(k, IMP_READ_REV)) return "same";
   if (R.again) readQuietOff(a, k, tr); // every one of its songs sounds different now
   else if (!R.whole) {
@@ -311,16 +318,16 @@ async function readSong(a, k, abort) {
     readQuietOff(a, k, tr); // its sound is another one even where its notes are the same
   }
   let cap = null;
-  const fileName = baseOf(k) + R.ext, heard = p => { if (typeof p === "number" && r.at && r.at.key === k) r.at.p = Math.max(r.at.p, Math.min(1, p)); };
+  const fileName = baseOf(k) + R.ext;
   try {
-    const w = R.again ? {cap: await R.again(sess, tr, k, abort)} : await capWorkerCapture(sess, {bytes: tr.bytes, fileName, slot: 1, secs: 0}, heard, abort);
-    cap = w ? w.cap : await CHIPS[kind].capture(sess.M, await CHIPS[kind].parseAsync(sess.M)(tr.bytes, fileName), 0, heard, sess);
+    const w = R.again ? {cap: await R.again(sess, tr, k, abort)} : await capWorkerCapture(sess, {bytes: tr.bytes, fileName, slot: 1, secs: 0}, () => {}, abort);
+    cap = w ? w.cap : await CHIPS[kind].capture(sess.M, await CHIPS[kind].parseAsync(sess.M)(tr.bytes, fileName), 0, () => {}, sess);
   } catch (err) {
     if (abort()) throw err;
     const died = /worker crashed/.test(err && err.message || ""), d = stubOf(k), tries = (d && d.readTries || 0) + 1;
     logDebug("read again: " + k + " kept as it was (" + (err && err.message || err) + ")");
     r.tried.add(k);
-    if (died && tries < READ_TRIES && d) songLS.setItem(draftStoreKey(k), JSON.stringify({...d, readTries: tries})); else readMark(k, IMP_READ_REV);
+    if (died && tries < READ_TRIES && d) songLS.setItem(draftStoreKey(k), JSON.stringify({...d, readTries: tries})); else readMark(k, IMP_READ_REV, {readBad: 1}); // readBad: for the count on its page
     return "failed";
   }
   if (!cap || cap === "same") { readMark(k, IMP_READ_REV); return cap ? "same" : "failed"; }
@@ -341,7 +348,7 @@ async function readSong(a, k, abort) {
   await idbNsfPut(a.slug, null, {[baseOf(k)]: {...tr, secs: cap.secs}}, kind);
   const latest = await draftRead(k); // a title or a mark he changed while the files were saved stays; a deleted song stays gone
   if (!latest || !latest.capture || latest.readRev >= IMP_READ_REV) return "same";
-  const {effect, readTries, ...rest} = latest; // the verdict came from the wrong song's length (impEffectsBackfill gives it a new one)
+  const {effect, readTries, readBad, ...rest} = latest; // the verdict came from the wrong song's length (impEffectsBackfill gives it a new one)
   if (!(await draftWriteMarked(k, {...rest, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], tempos: parsed.tempos, tracks, readRev: IMP_READ_REV}, true))) return "full";
   if (S.songKey === k) { // on screen: shown now, or once it stops (impSwapDue). Its sound was made with today's reader already
     if (S.playing || play.waiting) S.impSwap = {from: k, to: k};

@@ -1994,6 +1994,7 @@
   .psgamelisten { font-size: 0.875rem; color: var(--dim); overflow-wrap: anywhere; }
   .playerreading #planegrid, .playerreading #roll, .playerreading #playerscopes, .playerreading #pscrubpos, .playerreading #pscrubrem, .playerreading #planehint { visibility: hidden; } /* a song being read again: what is there belongs to the one before (import/read-again.js) */
   .psgamecheck { font-size: 0.875rem; line-height: 1.4; color: var(--dim); overflow-wrap: anywhere; }
+  .psgamecheck.room { min-height: 2.8em; }
   .psgamecheck.wrong { color: var(--text); padding: 8px 12px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel); }
   .psgamecheck.wrong::before { content: "⚠ "; color: var(--gold); }
   #playerbody .pssongsort { margin: 0 0 6px; }

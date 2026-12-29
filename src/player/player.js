@@ -41,7 +41,7 @@ import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
 import { inboxScan, inboxNoteSet, nativeImport } from "../import/hub.js";
 import { ARCHIVE_CREDIT } from "../import/archive.js";
-import { impReaderBackfill, impReadDue, impReadFirst, impReadSay, impReadTick, impReadWant } from "../import/read-again.js";
+import { impReaderBackfill, impReadDue, impReadFirst, impReadRoom, impReadSay, impReadTick, impReadWant } from "../import/read-again.js";
 import { impCheckTick, impCheckBoot, impCheckNow, impCheckSay, impCheckLine } from "../import/import-check.js";
 import { impScreenLeave, impPlainGame, impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impCreditsBackfill, impFileCredit, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
@@ -2175,7 +2175,7 @@ export function playerFolderTitle(dir) { const g = playerGames().find(x => x.loc
 // the game page's line about the test of its import: what is wrong with it, or how a test he asked for goes (Test this album)
 export function playerCheckPaint() {
   const c = S.player.checkLine; if (!c) return;
-  for (const [el, text] of [[c.el, impCheckSay(c.dir)], [c.sub, impCheckLine(c.dir)], [c.read, impReadSay(c.dir)]]) { if (el.textContent !== text) el.textContent = text; el.style.display = text ? "" : "none"; }
+  for (const [el, text] of [[c.el, impCheckSay(c.dir)], [c.sub, impCheckLine(c.dir)], [c.read, impReadSay(c.dir)]]) { if (el.textContent !== text) el.textContent = text; el.style.display = text || el.classList.contains("room") ? "" : "none"; }
 }
 function renderGamePage(body, g) {
   const bar = document.createElement("div"); bar.className = "psgamebar";
@@ -2207,7 +2207,7 @@ function renderGamePage(body, g) {
   if (heard.sec > 0) listen.textContent = playerListenGameLine(heard); else listen.style.display = "none";
   const noFile = document.createElement("span"); noFile.className = "psgamelisten"; // import/read-again.js found no game file for it
   if (g.local && S.player.noFile && S.player.noFile.has(g.folder)) noFile.textContent = "Import this game again to get all of its songs."; else noFile.style.display = "none";
-  const check = document.createElement("span"); check.className = "psgamecheck wrong"; check.id = "playergamecheck"; check.setAttribute("role", "status"); const checkSub = document.createElement("span"); checkSub.className = "psgamecheck"; checkSub.id = "playergametest"; checkSub.setAttribute("role", "status"); const read = document.createElement("span"); read.className = "psgamecheck"; read.id = "playergameread"; read.setAttribute("role", "status"); S.player.checkLine = {el: check, sub: checkSub, read, dir: g.local ? g.folder : ""}; // import/import-check.js: what the test of this import found; hidden for a good album
+  const check = document.createElement("span"); check.className = "psgamecheck wrong"; check.id = "playergamecheck"; check.setAttribute("role", "status"); const checkSub = document.createElement("span"); checkSub.className = "psgamecheck"; checkSub.id = "playergametest"; checkSub.setAttribute("role", "status"); const read = document.createElement("span"); read.className = "psgamecheck"; read.id = "playergameread"; read.setAttribute("role", "status"); if (g.local && impReadRoom(g.folder)) read.classList.add("room"); S.player.checkLine = {el: check, sub: checkSub, read, dir: g.local ? g.folder : ""}; // import/import-check.js: what the test of this import found; hidden for a good album
   if (g.local) impReadWant(g.folder); // songs an older reader read wrong: this game's come next (import/read-again.js)
   playerCheckPaint();
   side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, noFile, read, check, checkSub, ...[findLandedLine(g)].filter(Boolean), acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)

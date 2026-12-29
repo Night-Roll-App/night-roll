@@ -6773,8 +6773,9 @@ Retro Player only (#3827). A kept album is read again once when its reader learn
   whose songs are one tune (three of them compared), other N64 albums, the rest. Another album's song in hand is dropped
   when he waits for one; it is read later.
 - **Before a song sounds.** `impReadFirst` (album.js, blind.js, playerToggle) reads a due song first, counted as a
-  waiting play (`play.waiting`, so ▶ shows it and a second tap ends it), 25 s at most. The words come after 350 ms.
-  A failed read leaves the song as it was and says nothing. The game's page counts with `impReadSay`.
+  waiting play (`play.waiting`, so ▶ shows it and a second tap ends it), 25 s at most. `readCover` says so after 350 ms
+  and keeps the old notes and times off the screen until the song is read and open. A failed read leaves the song as it
+  was and says nothing. The game's page counts against the whole game (`impReadSay`), in room kept for it.
 - **The net.** `chipStrange()` (chip.js, player only): a render with a part no track is named for plays whole on the
   first track, and no synth voice plays. It is what a song that cannot be read again gets.
 - **When it rests.** During an import (`held`; the player's tick starts it again) and while a song is made ready to play.
@@ -6784,7 +6785,10 @@ Retro Player only (#3827). A kept album is read again once when its reader learn
   by the song's name.
 - **Left and right.** `trackPanNow` (engine.js): a part whose render is already placed is not panned by the file's CC10
   again. Every N64, PlayStation and SNES part with one fixed pan was twice as far out. His own pan still counts.
-- **The check.** `tools/n64/player-check.mjs` compares what the player would play with the game's own sound code.
+- **The check.** `tools/n64/player-check.mjs` compares what the player would play with the game's own sound code
+  (one rate for both; the emulator plays Nintendo's own drivers about 5 % slow, so those are compared along a stretched time).
+- **Parts named two ways.** `channelGroups` (tools/n64/notes.mjs) asks of split notes whether an instrument is a kit
+  part, in the roll and in the render: a bent one-pitch instrument was "inst 4" in one, "inst 4 kit" in the other, and silent.
 
 Tests: tests/read-again.test.mjs; the real readers through the pass in n64-rare, gbs-chip, nes-chip, psx-voices.
 

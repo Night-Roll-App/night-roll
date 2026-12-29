@@ -58,7 +58,7 @@ test("the song he taps is read before it sounds, with its progress in words; the
   app.run(`playerQueueStart([1, 2, 3, 4].map(i => ["", "albums/n64/his/song-" + i + ".mid"]), 2)`);
   await until(Object.assign(() => log(app).includes("sounds"), {app}));
   assert.deepEqual(log(app).slice(0, 5), ["n64/bbb 1", "dropped n64/bbb 1", "n64/his 3", "opened song-3.mid rev 1", "sounds"]);
-  assert.ok(JSON.parse(app.run("JSON.stringify(__said)")).some(t => /^Reading this song again with the new version… \d+%$/.test(t)));
+  assert.ok(JSON.parse(app.run("JSON.stringify(__said)")).some(t => t === "Reading this song again with the new version… 0 of 4 songs done."));
   assert.equal(app.run(`impReadSay("n64/his")`), "Reading this game’s songs again with the new version: 1 of 4.");
   app.run("__slow = 0"); await pass;
   assert.deepEqual(log(app).filter(x => /^n64/.test(x)), ["n64/bbb 1", "n64/his 3", "n64/his 4", "n64/his 1", "n64/his 2", "n64/bbb 1", "n64/bbb 2", "n64/bbb 3"], "the song after it next, then the rest of his album");
@@ -83,11 +83,19 @@ test("a song that cannot be read again plays as it was, and nothing says it was 
   assert.equal(app.run("play.waiting"), false);
 });
 
+test("the count is of the whole game, also after a second start; one that could not be read is named then too", async () => {
+  const app = await start({"n64/his": {n: 4, tables: true}});
+  app.run(`__slow = 10; for (const i of [1, 2]) { const k = "ff1roll-draft-albums/n64/his/song-" + i + ".mid"; songLS.setItem(k, JSON.stringify({...JSON.parse(songLS.getItem(k)), readRev: 1, ...(i === 1 ? {readBad: 1} : {})})); } globalThis.__p = impReaderBackfill()`);
+  await until(Object.assign(() => app.run(`impReadSay("n64/his")`), {app}));
+  assert.match(app.run(`impReadSay("n64/his")`), /: [23] of 4\.$/); await app.run("__p");
+  assert.equal(app.run(`impReadSay("n64/his")`), "3 songs were read again. 1 could not be read again and plays as before.");
+});
+
 test("a second tap while it is read takes the play back; another song tapped meanwhile wins", async () => {
   const app = await start({"n64/his": {n: 2, tables: true}}, "__slow = 30;");
-  const go = app.run(`impReadFirst(${S(key("n64/his", 1))})`);
+  const go = app.run(`S.currentPath = ${S(key("n64/his", 1))}; impReadFirst(S.currentPath)`);
   await new Promise(r => setTimeout(r, 80)); assert.equal(app.run("play.waiting"), true); app.run("playCancel()");
-  assert.equal(await go, false); app.run("__slow = 0"); await app.run("S.readAgain.run");
+  assert.equal(await go, false); assert.equal(app.run("!!S.readAgain.cover"), true, "the old notes stay off the screen while it is still read"); app.run("__slow = 0"); await app.run("S.readAgain.run");
   assert.equal((await stub(app, "n64/his", 1)).readRev, 1, "it is read all the same");
 });
 

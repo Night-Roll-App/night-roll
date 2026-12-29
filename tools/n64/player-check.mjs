@@ -94,6 +94,19 @@ export function compare(ours, game) {
   return {like, lag: +(lag * ours.hop).toFixed(2), drift: (l1 - l0) * 5, level: dB(eo) - dB(eg), swing: off.length ? off[Math.floor(off.length * 0.9)] : 0, tone: Math.max(...tones), side: Math.abs(bal(ours, 0) - bal(game, lag)), heard: n * ours.hop};
 }
 
+// Nintendo's own drivers (EAD) count the picture's frames, and the emulator lets them come about 5 % slow (measured in
+// docs/plans/2026-12-02-n64-ead-family.md): such a song is compared along a stretched time, and the line says so.
+export function stretched(p, by) {
+  const at = (a, f) => Array.from({length: Math.floor(a.length / by)}, (_, i) => a[Math.min(a.length - 1, Math.round(i * by))]);
+  return {rows: at(p.rows), l: at(p.l), r: at(p.r), hop: p.hop, env: at(p.env)};
+}
+function bestCompare(a, b) {
+  let c = compare(a, b);
+  if (c.like >= GOOD.like && Math.abs(c.drift) <= GOOD.drift) return c;
+  for (let by = 1.03; by < 1.0605; by += 0.0025) { const q = compare(a, stretched(b, by)); if (q.like > c.like + 0.1) c = {...q, slow: +((by - 1) * 100).toFixed(2)}; else if (c.slow && q.like > c.like) c = {...q, slow: +((by - 1) * 100).toFixed(2)}; }
+  return c;
+}
+
 // ---- ours: the song as the player mixes it. app: the vm; r: impCaptureRun's answer; a part no track plays is not heard
 export async function playerMix(app, M, {bytes, libs, slot, tracks, secs}) {
   const run = RUNNERS.usf, res = await run.run(M, run.parse(M)(bytes, libs), slot, secs, () => {}), st = run.stream(M, res, {sampleRate: RATE});
@@ -126,7 +139,14 @@ export function gameSound(prog, dir, {bytes, libs, secs, tags}) {
   const has = k => Object.keys(tags || {}).some(t => t.toLowerCase() === k && tags[t] !== "0"), flags = "-" + (has("_enablecompare") ? "c" : "") + (has("_enablefifofull") ? "f" : "") + (process.env.NR_USF_LOW ? "l" : "");
   const rate = +execFileSync(prog, [String(secs), out, flags, ...files], {stdio: ["ignore", "pipe", "ignore"], timeout: 180000}).toString().trim() || 0, b = readFileSync(out), n = b.length >> 2, L = new Float32Array(n), R = new Float32Array(n);
   for (let i = 0; i < n; i++) { L[i] = b.readInt16LE(i * 4) / 32768; R[i] = b.readInt16LE(i * 4 + 2) / 32768; }
-  return {L, R, rate};
+  return {L: atRate(L, rate), R: atRate(R, rate), rate: RATE};
+}
+// the pictures are compared row by row, and a row is a number of samples: both sounds at one rate (many games mix at 22 kHz)
+export function atRate(x, rate) {
+  if (rate === RATE) return x;
+  const n = Math.floor(x.length * RATE / rate), o = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const p = i * rate / RATE, k = p | 0, f = p - k; o[i] = x[k] * (1 - f) + (x[k + 1] || 0) * f; }
+  return o;
 }
 export function verdict(r) {
   if (r.error) return "refused";
@@ -134,7 +154,7 @@ export function verdict(r) {
   if (r.lost.length) bad.push(r.lost.length + " of " + (r.lost.length + r.parts) + " parts not played");
   if (r.like < GOOD.like) bad.push("not the same music");
   if (r.other > r.like - GOOD.lead) bad.push("as much like " + r.otherAt);
-  if (Math.abs(r.drift) > GOOD.drift) bad.push("runs apart");
+  if (!r.slow && Math.abs(r.drift) > GOOD.drift) bad.push("runs apart");
   if (r.swing > GOOD.swing) bad.push("loudness moves differently");
   if (r.tone > GOOD.tone) bad.push("other colour of sound");
   if (r.side > GOOD.side) bad.push("left and right differ");
@@ -164,12 +184,12 @@ async function main() {
             const u = M.parseUSF(bytes), game = gameSound(prog, dir, {bytes, libs: o.libs, secs: secs + 4, tags: {...Object.assign({}, ...Object.values(o.libs).map(b => M.parseUSF(b).tags)), ...u.tags}});
             const a = picture(mix.L, mix.R, RATE), b = picture(game.L, game.R, game.rate);
             pics.push({r, a, b});
-            Object.assign(r, {secs: +secs.toFixed(1), parts: mix.heard.length, lost: mix.lost, song: mix.song.lufs, gain: +mix.gain.toFixed(1), out: mix.out, silent: !game.L.some(x => Math.abs(x) > 1e-3)}, compare(a, b));
+            Object.assign(r, {secs: +secs.toFixed(1), parts: mix.heard.length, lost: mix.lost, song: mix.song.lufs, gain: +mix.gain.toFixed(1), out: mix.out, silent: !game.L.some(x => Math.abs(x) > 1e-3)}, bestCompare(a, b));
           } catch (err) { r.error = String(err && err.message || err).slice(0, 200); }
         }
         for (const p of pics) { p.r.other = 0; for (const q of pics) if (q !== p) { const c = bestLag(p.a, q.b, -8, 40).like; if (c > p.r.other && !(p.r.twins || []).includes(q.r.title) && c > p.r.like - GOOD.lead && bestLag(p.b, q.b, -40, 40).like > GOOD.twin) { (p.r.twins = p.r.twins || []).push(q.r.title); continue; } /* the game has this tune twice */ if (c > p.r.other) { p.r.other = c; p.r.otherAt = q.r.title; } } }
         const f = (x, d = 1) => Number.isFinite(x) ? x.toFixed(d) : "-";
-        for (const r of rows) { r.say = r.silent ? "the game's code gave no sound here" : verdict(r); if (args.includes("--list") || r.say !== "good") console.log(`${name} ${r.n} ${r.title}: ${r.say}` + (r.error ? " (" + r.error + ")" : ` | like ${f(r.like, 2)} other ${f(r.other, 2)} drift ${r.drift} ms level ${f(r.level)} swing ${f(r.swing)} tone ${f(r.tone)} side ${f(r.side)} parts ${r.parts} lost ${r.lost.length} | song ${r.song} LUFS gain ${r.gain} plays at ${r.out}`)); }
+        for (const r of rows) { r.say = r.silent ? "the game's code gave no sound here" : verdict(r); if (args.includes("--list") || r.say !== "good") console.log(`${name} ${r.n} ${r.title}: ${r.say}` + (r.error ? " (" + r.error + ")" : ` | like ${f(r.like, 2)} other ${f(r.other, 2)} drift ${r.drift} ms${r.slow ? " (the emulator plays it " + r.slow + " % slow)" : ""} level ${f(r.level)} swing ${f(r.swing)} tone ${f(r.tone)} side ${f(r.side)} parts ${r.parts} lost ${r.lost.length} | song ${r.song} LUFS gain ${r.gain} plays at ${r.out}`)); }
         const ok = rows.filter(r => r.say === "good").length;
         console.log(`${name}: ${rows.length} of ${o.list.length} songs compared, ${ok} good, ${rows.length - ok} not`);
         all.push(...rows);
