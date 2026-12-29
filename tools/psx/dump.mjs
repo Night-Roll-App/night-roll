@@ -14,7 +14,7 @@ import { parseVAB, isVAB } from "./vab.mjs";
 import { isPSF, parsePSF, loadPSFChain, assembleRam, scanMagic } from "./psf.mjs";
 import { scanAKAO, parseAKAO, akaoNotes, pickAKAO } from "./akao.mjs";
 import { findInstrDat } from "./instr.mjs";
-import { seqNotes, trimSeconds, toNotesTxt, makeMidi } from "./notes.mjs";
+import { seqNotes, trimSeconds, toNotesTxt, makeMidi, LIBSND_PROGRAMS } from "./notes.mjs";
 
 const args = process.argv.slice(2);
 const file = args.find(a => !a.startsWith("--") && !args[args.indexOf(a) - 1]?.startsWith("--"));
@@ -89,7 +89,7 @@ if (akao) {
   if (parsed.kind === "sep") { suffix = "-" + which; console.error(`# SEP with ${parsed.sequences.length} sequences (ids ${parsed.sequences.map(s => s.id).join(",")}); dumping --seq ${which}`); }
   kindNote = `${seq.ppq} ticks/quarter, ${bpmOf(seq.tempo)}bpm, ${seq.timeSigs[0].num}/${seq.timeSigs[0].den}, ${seq.events.length} events${seq.loop ? ", loop" : ""}`;
   const drums = opt("drums", "").split(",").filter(Boolean).map(Number);
-  result = seqNotes(seq, {vab, drums});
+  result = seqNotes(seq, {vab, drums, programs: LIBSND_PROGRAMS});
 }
 for (const w of result.seq.warnings) console.error("# warning: " + w);
 console.error("# " + kindNote);

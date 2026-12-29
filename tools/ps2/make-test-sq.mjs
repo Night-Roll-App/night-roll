@@ -100,7 +100,7 @@ function offsetChunk(creator, type, paramBlocks) {
 // --- HD: one program, one split covering the whole keyboard, one sample,
 // one VAG-info entry pointing at offset 0 in a (synthetic, silent) BD. ---
 // vagAttr: the VAG-info attribute byte (0 SCEHD_VAG_1SHOT, 1 SCEHD_VAG_LOOP)
-export function makeTestHD({baseNote = 60, adsr1 = 0x80FF, adsr2 = 0x1FEE, sampleRate = 0, bendLow = 0, bendHigh = 0, spuAttr = 0, vagAttr = 0} = {}) {
+export function makeTestHD({baseNote = 60, adsr1 = 0x80FF, adsr2 = 0x1FEE, sampleRate = 0, bendLow = 0, bendHigh = 0, spuAttr = 0, vagAttr = 0, program = 0} = {}) { // program: the one program number this bank holds
   const vers = chunk("IECS", "sreV", [...le32(16), ...le16(0), 1, 1]);
 
   // VAGInfoParam (8 bytes): vagOffsetAddr(u32) + sampleRate(u16) + attribute(u8) + reserved(u8)
@@ -132,7 +132,7 @@ export function makeTestHD({baseNote = 60, adsr1 = 0x80FF, adsr2 = 0x1FEE, sampl
   const vagi = offsetChunk("IECS", "igaV", [vagInfoParam]);
   const samp = offsetChunk("IECS", "lpmS", [sampleParam]);
   const sset = offsetChunk("IECS", "tesS", [sampSetParam]);
-  const prog = offsetChunk("IECS", "gorP", [progParam]);
+  const prog = offsetChunk("IECS", "gorP", [...new Array(program).fill(null), progParam]);
 
   // Hdr chunk: only the address fields are read (tools/ps2/hd.mjs never
   // navigates by chunkSize for HD, unlike SQ's Midi chunk) — addresses are

@@ -36,10 +36,15 @@ export function isDrumProgram(prog) {
 
 // -> {notes, channels, programs, seq, vab}
 // notes: {tick, endTick, ch, key, vel, program, pitch, cents, drum, tone, root}
-export function seqNotes(seq, {vab = null, drums = []} = {}) {
+// programs: the program of each channel before the score sets one (0 where nobody says).
+// On the PlayStation Sony's sound library opens a sequence with program n on channel n (#3700). Read from a rip whose
+// maker blanked every sample its song never played, and whose scores set no program: the samples left are the ones the
+// programs with the channels' own numbers name, all of them and no other.
+export const LIBSND_PROGRAMS = Array.from({length: 16}, (_, i) => i);
+export function seqNotes(seq, {vab = null, drums = [], programs = []} = {}) {
   const notes = [];
   const open = new Map();          // "ch:key" -> note
-  const program = new Array(16).fill(0);
+  const program = Array.from({length: 16}, (_, i) => programs[i] || 0);
   const bends = new Array(16).fill(0);
   const chVol = new Array(16).fill(127), chExpr = new Array(16).fill(127), chPan = new Array(16).fill(null);
   const roots = new Map();         // vag -> estimateRoot() | null

@@ -48,7 +48,7 @@ import { loadPSF2Chain, mergePSF2, parsePSF2 } from "../ps2/psf2.mjs";
 import { ps2Song as ps2CaptureSong } from "../ps2/capture.mjs";
 import { isDrumProgram } from "../psx/notes.mjs";
 import { adsrRecord } from "../psx/instr.mjs";
-import { decodeAdpcm } from "../psx/vab.mjs";
+import { decodeAdpcm, tableLoop } from "../psx/vab.mjs";
 import { secondsAt } from "../psx/seq.mjs";
 import { renderSpu } from "../psx/spu-render.mjs";
 import { spuEnvelope } from "./psx.mjs";
@@ -73,9 +73,9 @@ function vagContentKey(body, offset) {
 }
 
 function offerVag(lib, body, v, rate) {
-  const src = vagContentKey(body, v.offset);
+  const src = vagContentKey(body, v.offset) + (v.loop ? ":" + v.loop : ""); // one recording, two loop points: two samples
   lib.offerSample(src, () => {
-    const dec = decodeAdpcm(body, v.offset, Math.max(0, Math.min(v.size, body.length - v.offset)));
+    const dec = tableLoop(decodeAdpcm(body, v.offset, Math.max(0, Math.min(v.size, body.length - v.offset))), v);
     if (!dec.pcm.length) return null;
     return {pcm: dec.pcm, rate, loop: dec.oneShot || dec.loopStart == null ? null : {start: dec.loopStart, end: dec.loopEnd != null ? dec.loopEnd : dec.pcm.length}};
   }, 1);

@@ -195,6 +195,22 @@ export function akaoSetRecord(buf, set, artId) {
   return {...rec, slot: artId, set: set.id, ramAddr: set.sectionAt + (rec.addr - set.dest)};
 }
 
+// How many of a set's samples are whole: their blocks keep the ADPCM shape (filter 0-4, flags 0-7) from the start to
+// the end flag, which lies at or after the loop. A set the loader's work buffer was written over has fewer.
+export function wholeSamples(buf, set) {
+  const d = new Uint8Array(buf);
+  let n = 0;
+  for (let i = 0; i < set.nArts; i++) {
+    const r = akaoSetRecord(d, set, set.startArt + i);
+    if (!r) continue;
+    for (let o = r.ramAddr; o + 16 <= Math.min(d.length, set.sectionAt + set.size); o += 16) {
+      if (d[o] >> 4 > 4 || d[o + 1] > 7) break;
+      if (d[o + 1] & 1) { if (o - r.ramAddr >= r.loop - r.addr) n++; break; }
+    }
+  }
+  return n;
+}
+
 const bcd = b => (b >> 4) * 10 + (b & 15);
 
 // -> {version, id, length, reverbType, timestamp, mask, tracks: [{voice,
@@ -633,7 +649,14 @@ export function akaoInstrContext(akao, instr) {
   const sets = akao.sampleSets && akao.sampleSets.length ? akao.sampleSets : scanAkaoSampleSets(ram);
   if (sets.length) {
     const order = sets.slice().sort((a, b) => (b.id === akao.sampleSetId) - (a.id === akao.sampleSetId) || b.dest - a.dest);
-    return {ram, offset: order[0].offset, kind: "akao-sets", sets: order};
+    // the same set twice in the image (the loader's copy and the file it came from): the one with more whole samples
+    let torn = false;
+    for (let i = 0; i + 1 < order.length; i++) {
+      const a = order[i], b = order[i + 1];
+      if (a.id !== b.id || a.dest !== b.dest || a.size !== b.size || wholeSamples(ram, b) <= wholeSamples(ram, a)) continue;
+      order[i] = b; order[i + 1] = a; torn = true;
+    }
+    return {ram, offset: order[0].offset, kind: "akao-sets", sets: order, torn};
   }
   if (!instr || instr.offset == null) return null;
   return {ram, offset: instr.offset, kind: "instr-dat", sets: []};

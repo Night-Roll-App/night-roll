@@ -157,6 +157,22 @@ test("AKAO sample set (0x10 articulations): a note sounds at its key through the
   assert.ok(Math.abs(hzOf(buf, 44100, sec(192) + 0.1, sec(288) - 0.1) - 196.2) < 3, "fine tune 0x4000 = ×1.5: key 48 sounds G3");
 });
 
+test("AKAO: two copies of one sample set in the image, the first half overwritten: the whole one plays", async () => {
+  const adpcm = encodeAdpcm(sine(261.63, 6748)), set = makeTestSampleSet({id: 7, dest: 0x20000, arts: [{adpcm, unity: 60}, {adpcm, unity: 60}]});
+  const image = wiped => {
+    const ram = new Uint8Array(0x40000), torn = Uint8Array.from(set);
+    if (wiped) torn.fill(0, 0x60 + adpcm.length); // the loader's work buffer: the second sample is gone
+    ram.set(torn, 0x8000); ram.set(set, 0x10000);
+    ram.set(makeTestAKAO({layout: 3, sampleSetId: 7, voices: {0: [0xFE, 0x00, 0x00, 0x40, 0xA5, 4, 0xA1, 1, N(0, 1), 0xA0]}}), 0x100);
+    return akaoNotes(parseAKAO(ram, 0x100));
+  };
+  const r = image(true), buf = mono((await renderSpu(r, {sampleRate: 44100}))[channelGroups(r)[0].name]);
+  assert.equal(r.instr.sets[0].offset, 0x10000); assert.equal(r.instr.torn, true);
+  assert.ok(buf.some(x => Math.abs(x) > 0.05), "the note sounds");
+  const same = image(false);
+  assert.equal(same.instr.sets[0].offset, 0x8000, "two whole copies: the first, as always"); assert.ok(!same.instr.torn);
+});
+
 test("SEQ + VAB render: each tone's VAG at 0x1000 × 2^((key − center + shift/128)/12), its ADSR, tone × program × bank volume, pan offsets summed", async () => {
   const seq = parseSEQ(makeTestSEQ()).sequences[0];
   const render = async (patch) => {

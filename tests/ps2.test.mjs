@@ -25,7 +25,8 @@ import { seqNotes, toNotesTxt, makeMidi, programIsDefault } from "../tools/psx/n
 import { bpmOf, secondsAt } from "../tools/psx/seq.mjs";
 import { pitchName } from "../tools/nsf/notes.mjs";
 import { renderSpu } from "../tools/psx/spu-render.mjs";
-import { estimateRoot, tonesFor } from "../tools/psx/vab.mjs";
+import { estimateRoot, tonesFor, vagPcm } from "../tools/psx/vab.mjs";
+import { encodeAdpcm, sine } from "../tools/psx/make-test-seq.mjs";
 
 test("PSF2 container: header, nested directories, per-block zlib, [TAG]", async () => {
   const inner = new TextEncoder().encode("hello psf2 filesystem");
@@ -364,6 +365,64 @@ test("toBank() (WD): a VAB-shaped bank tools/psx/vab.mjs's tonesFor/vagPcm run o
   assert.equal(tonesFor(bank, 0, 30)[0].vag, 1);
   assert.equal(tonesFor(bank, 0, 75).length, 1, "61-90: one region");
   assert.equal(tonesFor(bank, 0, 100).length, 1, "91-127: one region");
+});
+
+// a real bank's looped sample: the end block says "repeat" (3), no block carries the start flag (4), the region's field
+// at +8 says where the loop begins
+const loopedWD = (start, end = 3) => {
+  const adpcm = encodeAdpcm(sine(441, 2800, 48000));
+  for (let o = 1; o < adpcm.length; o += 16) adpcm[o] = 2;
+  adpcm[adpcm.length - 15] = end;
+  return makeTestWD({unityByteSigned: 58 - 60, loop: {adpcm, start}});
+};
+test("WD: a looped sample goes round from the region's own loop field, so a held note sounds to its end; a sample that ends does not", async () => {
+  const bank = wdToBank(parseWD(loopedWD(16 * 21))), smp = vagPcm(bank, 1);
+  assert.deepEqual([smp.oneShot, smp.loopStart, smp.loopEnd], [false, 21 * 28, 101 * 28]);
+  assert.equal(vagPcm(wdToBank(parseWD(loopedWD(0))), 1).loopStart, 0, "repeat with nothing said: from the sample's start, where the chip's key-on puts it");
+  assert.equal(vagPcm(wdToBank(parseWD(loopedWD(16 * 21, 1))), 1).oneShot, true, "the end block alone says whether it repeats");
+  assert.equal(vagPcm(wdToBank(parseWD(loopedWD(16 * 5000))), 1).loopStart, 0, "a place outside the sample is none");
+  // the first note lasts 0.6 s, one pass of the sample 0.06 s
+  const mini = makePSF2(buildPSF2Fs([fileNode("song.bgm", makeTestBGM()), fileNode("song.wd", loopedWD(16 * 21))]), {});
+  const sources = await loadPSF2Chain(mini, () => null, {name: "m.psf2"}), song = await ps2Song(mergePSF2(sources), sources[0]);
+  const out = Object.values(await renderSpu(song.result, {sampleRate: 48000})).find(v => v.l), at = s => { let e = 0; for (let i = Math.round(s * 48000), n = i + 2400; i < n; i++) e += out.l[i] ** 2; return Math.sqrt(e / 2400); };
+  assert.ok(at(0.45) > 0.3 * at(0.02), "still sounding at 0.45 s: " + at(0.45) + " of " + at(0.02));
+  assert.equal(song.readRev, 1, "an older reader played it wrong");
+});
+
+test("PlayStation 2 songs on a device: one whose samples go round is read again with the real reader and its loudness measured anew, one of plain samples is only marked", async () => {
+  const { createApp, makeFakeIdb } = await import("./harness.mjs");
+  const app = await createApp({edition: "player", idb: makeFakeIdb()}), mini = wd => makePSF2(buildPSF2Fs([fileNode("song.bgm", makeTestBGM()), fileNode("song.wd", wd)]), {title: "x"});
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout;
+  app.context.__M = Object.assign({}, ...await Promise.all(["ps2/psf2", "ps2/sq", "ps2/hd", "ps2/bgm", "ps2/wd", "ps2/capture", "psx/vab", "psx/notes", "psx/spu-render", "sounding", "note-preview", "libname"].map(f => import("../tools/" + f + ".mjs"))));
+  app.context.__files = {round: mini(loopedWD(16 * 21)), plain: mini(makeTestWD())};
+  app.run("chipModules.cache = Object.assign(chipModules.cache || {}, {psf2: __M}); S.capWorkerOff = true");
+  await app.run(`(async () => {
+    await kvOpen();
+    for (const b of Object.keys(__files)) {
+      const k = "albums/ps2/made-up/" + b + ".mid";
+      draftWrite(k, {savedStamp: 0, dirty: true, title: "His " + b, capture: true, notesRev: 1, ppq: 480, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "old", notes: [{t: 0, d: 480, p: 33, v: 100}]}]});
+      songLS.setItem(loudCacheSlot(k), JSON.stringify({lufs: -9, peak: 1}));
+      await idbNsfPut("made-up", null, {[b]: {n: 1, secs: 74.5, bytes: __files[b]}}, "psf2", {});
+    }
+  })()`);
+  assert.equal(await app.run("impReaderBackfill()"), 1);
+  const read = async b => JSON.parse(await app.run(`(async () => { const k = "albums/ps2/made-up/${b}.mid", d = await draftRead(k); return JSON.stringify([d.title, d.readRev, d.tracks[0].notes.length, !!songLS.getItem(loudCacheSlot(k))]); })()`));
+  assert.deepEqual(await read("round"), ["His round", 1, TEST_BGM_NOTES.length + 1, false], "its own notes, one of them in two pieces for its bend");
+  assert.deepEqual(await read("plain"), ["His plain", 1, 1, true]);
+});
+
+test("ps2Song: the bank a psf2.ini names lacks an instrument the song plays, and one other bank of the set has them all: that one", async () => {
+  const hd = (program, n) => [fileNode("B" + n + ".HD", makeTestHD({program})), fileNode("B" + n + ".BD", new Uint8Array(32))];
+  const song = async banks => {
+    const mini = makePSF2(buildPSF2Fs([fileNode("T.SQ", makeTestSQ()), ...banks.flatMap((p, i) => hd(p, i + 1)), fileNode("psf2.ini", new TextEncoder().encode("sq.irx -s=T.SQ -h=B1.HD -b=B1.BD\r\n"))]), {});
+    const sources = await loadPSF2Chain(mini, () => null, {name: "m.psf2"});
+    return ps2Song(mergePSF2(sources), sources[0]);
+  };
+  const other = await song([5, 0, 3]); // the song plays program 0
+  assert.deepEqual([other.source.hd, other.source.bd, other.readRev], ["B2.HD", "B2.BD", 1]);
+  assert.match(other.result.seq.warnings.join(" "), /B1\.HD has no program 0/);
+  assert.deepEqual([(await song([0, 5, 0])).source.hd, (await song([0, 5, 0])).readRev], ["B1.HD", 0], "the named one answers: it stays");
+  assert.equal((await song([5, 0, 0])).source.hd, "B1.HD", "two could be meant: nothing is guessed");
 });
 
 test("ps2Song: Square Enix's own driver (a .bgm + .wd pair, found directly in the mini's own filesystem, no ini needed) parses into the SAME shape as SQ", async () => {

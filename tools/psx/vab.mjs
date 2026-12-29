@@ -165,6 +165,24 @@ export function findVB(ram, headerAt, vab) {
   if (best != null && enough(top.fit)) return {offset: best, adjacent: false, how: `${top.fit} of ${vags.length} samples`};
   return vags.length < 4 && data(adj) ? {offset: adj, adjacent: true} : null; // too few samples to be sure of: where Sony's own file has them
 }
+
+// The one place in the image where every one of these samples stands whole: ADPCM blocks from its first to its last, the
+// end flag on the last (Sony's own files: on the last two) and on no other, and a sound in it. Two places, or none: null.
+export function findPlayedVB(ram, vags) {
+  const whole = (b, v) => {
+    const s = b + v.offset, l = s + v.size - 16;
+    if (l + 16 > ram.length || !(ram[l + 1] & 1)) return false;
+    let sound = false;
+    for (let o = s; o <= l; o += 16) {
+      if (ram[o] >> 4 > 4 || (ram[o] & 15) > 12 || ram[o + 1] > 7 || (o < l - 16 && ram[o + 1] & 1)) return false;
+      if (!sound) for (let i = o + 2; i < o + 16; i++) if (ram[i]) { sound = true; break; }
+    }
+    return sound;
+  };
+  let at = null;
+  if (vags.length) for (let b = 0; b + 16 <= ram.length; b += 16) if (vags.every(v => whole(b, v))) { if (at != null) return null; at = b; }
+  return at;
+}
 const u32At = (d, o) => o + 4 <= d.length ? (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0 : 0;
 // the word-aligned places in the image that hold the address of `offset` (KSEG0): a rip's parameters, or the game's own table
 export function wordsNaming(ram, offset) {
@@ -203,11 +221,19 @@ export function decodeAdpcm(bytes, offset = 0, length = bytes.length - offset) {
   return {pcm: n === pcm.length ? pcm : pcm.subarray(0, n), loopStart, loopEnd, oneShot};
 }
 
+// loop: the place a bank's own table states, in bytes from the sample's start (ps2/wd.mjs), for a sample that repeats
+// and has no start flag. Outside the sample: its start, where the chip's key-on leaves the loop register.
+export function tableLoop(dec, v) {
+  if (dec && v.loop != null && !dec.oneShot && dec.loopStart == null) { const at = Math.floor(v.loop / 16) * 28; dec.loopStart = at < dec.loopEnd ? at : 0; }
+  return dec;
+}
+
 export function vagPcm(vab, vagIndex) {
   if (vab._pcm.has(vagIndex)) return vab._pcm.get(vagIndex);
   const v = vab.vags[vagIndex];
   const out = v && vab.body && v.offset + v.size <= vab.body.length
     ? decodeAdpcm(vab.body, v.offset, v.size) : null;
+  tableLoop(out, v);
   vab._pcm.set(vagIndex, out);
   return out;
 }

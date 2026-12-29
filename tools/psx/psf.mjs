@@ -47,7 +47,13 @@ export function parseExe(bytes) {
   const u32 = o => (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0;
   let region = "";
   for (let i = 0x4C; i < 0x800 && d[i]; i++) region += String.fromCharCode(d[i]);
-  return {pc: u32(0x10), gp: u32(0x14), textStart: u32(0x18), textSize: u32(0x1C), sp: u32(0x30), region, text: d.subarray(0x800, 0x800 + u32(0x1C))};
+  // A ripper's tool can leave the header's size as it was and append the song's bank after it (#3700): data past the
+  // stated size is loaded with the rest (past: how much), zeros there are padding and are not.
+  let size = u32(0x1C), end = d.length;
+  while (end > 0x800 + size && !d[end - 1]) end--;
+  const past = Math.max(0, end - 0x800 - size);
+  size += past;
+  return {pc: u32(0x10), gp: u32(0x14), textStart: u32(0x18), textSize: size, past, sp: u32(0x30), region, text: d.subarray(0x800, 0x800 + size)};
 }
 
 // inflate: (Uint8Array zlib stream) -> Uint8Array | Promise<Uint8Array>;
@@ -95,7 +101,7 @@ export function assembleRam(chain) {
     const start = h.textStart & 0x1FFFFF;
     if (start + h.textSize > RAM_SIZE) throw new Error(`${name || "PSF"}: text 0x${h.textStart.toString(16)}+0x${h.textSize.toString(16)} does not fit in RAM`);
     ram.set(h.text.subarray(0, h.textSize), start);
-    ranges.push({name, start: h.textStart >>> 0, size: h.textSize});
+    ranges.push({name, start: h.textStart >>> 0, size: h.textSize, ...(h.past ? {past: h.past} : {})});
     if (pc === null) { pc = h.pc; sp = h.sp; gp = h.gp; region = h.region; }
   }
   return {ram, pc, sp, gp, region, ranges};

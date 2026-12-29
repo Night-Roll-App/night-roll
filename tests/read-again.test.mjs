@@ -16,7 +16,7 @@ async function player(albums, more = "") {
   await app.run(`(async () => {
     await kvOpen();
     chipModules = async kind => ({kind});
-    for (const c of ["usf", "psf"]) IMP_READ_AGAIN[c] = {...IMP_READ_AGAIN[c], ready: undefined, rev: async (M, f) => { const a = __albums[__by[f.bytes[0]]]; return a.tables ? a.rev || (M.kind === "usf" ? 2 : 1) : null; }};
+    for (const c of ["usf", "psf", "psf2"]) IMP_READ_AGAIN[c] = {...IMP_READ_AGAIN[c], ready: undefined, rev: async (M, f) => { const a = __albums[__by[f.bytes[0]]]; return a.tables ? a.rev || (M.kind === "usf" ? 2 : 1) : null; }};
     globalThis.__by = Object.keys(__albums); globalThis.__slow = 0; globalThis.__bad = new Set();
     capWorkerCapture = async (sess, src, prog, abort) => {
       const dir = __by[src.bytes[0]], i = src.bytes[1]; __log.push(dir + " " + i);
@@ -151,4 +151,13 @@ test("a song that was read again once is read again when the reader's answer is 
   assert.deepEqual(log(two), ["n64/sides 1", "n64/sides 2"]);
   assert.equal(two.run("songLS.getItem(__slot)"), null);
   assert.equal((await stub(two, "n64/sdk", 1)).readRev, 3);
+});
+
+test("PlayStation songs read at revision 1 are asked once more and read again when the reader answers 2; PlayStation 2 songs were never asked before", async () => {
+  const at1 = `for (const d of ["ps1/torn", "ps1/fine"]) for (const i of [1, 2]) { const k = "albums/" + d + "/song-" + i + ".mid"; draftWrite(k, {...JSON.parse(songLS.getItem("ff1roll-draft-" + k)), readRev: 1}); }`;
+  const app = await start({"ps1/torn": {n: 2, chip: "psf", tables: true, rev: 2}, "ps1/fine": {n: 2, chip: "psf", tables: true, rev: 1}, "ps2/held": {n: 2, chip: "psf2", tables: true}, "ps2/right": {n: 2, chip: "psf2"}}, at1);
+  assert.equal(await app.run("impReaderBackfill()"), 4);
+  assert.deepEqual(log(app).sort(), ["ps1/torn 1", "ps1/torn 2", "ps2/held 1", "ps2/held 2"]);
+  for (const [d, rev] of [["ps1/torn", 2], ["ps1/fine", 2], ["ps2/held", 1], ["ps2/right", 1]]) assert.equal((await stub(app, d, 1)).readRev, rev, d);
+  assert.equal(await app.run("impReaderBackfill()"), 0, "once");
 });
