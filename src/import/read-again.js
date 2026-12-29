@@ -152,12 +152,16 @@ export function impReadWant(dir) {
   impReaderBackfill();
 }
 // Before a song sounds. → true: go on (it is read, or it plays as it was); false: he took the tap back or tapped another
-// song. It counts as a play that waits: ▶ shows it, a second tap ends it.
+// song. It counts as a play that waits: ▶ shows it, a second tap ends it. Nothing to read is a plain true, not a promise:
+// the caller opens the song in the tap's own task, or the last song's spot is drawn on this one's bar (album.js).
 export const READ_WAIT_MS = 25000, READ_SAY_MS = 350;
-export async function impReadFirst(path, stale = () => false) {
+export function impReadFirst(path, stale = () => false) {
+  return !PLAYER || !songLS.ready() || !impReadDue(path) || readBusy() ? true : readFirst(path, stale);
+}
+async function readFirst(path, stale) {
   const r = S.readAgain;
-  if (!PLAYER || !songLS.ready() || !impReadDue(path) || readBusy()) return true;
   stop(); // the song before: it would go on under this one's name
+  S.player.pausedAt = 0; // and its paused spot would show on this one's bar until it is read (loadSong does the same)
   const gen = ++play.gen, t0 = Date.now();
   play.waiting = true;
   r.want = {dir: folderOf(path), key: path};

@@ -35,6 +35,17 @@ export function gatedRefs(stdin) {
     .map(([localRef, localSha, remoteRef, remoteSha]) => ({ localRef, localSha, remoteRef, remoteSha }))
     .filter(r => !ZERO.test(r.localSha) && GATED.has(r.remoteRef)); // a delete, a tag, another branch: not gated
 }
+/** the pushes to any other branch: a pull request is merged on GitHub, where this hook never runs, so what makes main red
+ *  most often is looked at here, on the branch (2026-12-30: five merges, each with only its own tests run, left the module
+ *  lists stale, a control without its row and a fixed sleep in a test). git's pre-push stdin text, the commit checked out */
+export function branchRefs(stdin, head) {
+  return stdin.split("\n").map(l => l.trim().split(/\s+/)).filter(p => p.length === 4 && p[1] === head && /^refs\/heads\//.test(p[2]) && !GATED.has(p[2])).map(p => p[2]);
+}
+export const BRANCH_CHECKS = [ // under a second in all; they read the checkout
+  ["module lists (gen-manifests --check)", ["tools/gen-manifests.mjs", "--check"]],
+  ["screen list (parity-check)", ["tools/parity-check.mjs"]],
+  ["test lint (lint-tests)", ["--test", "--test-reporter=dot", "tests/lint-tests.test.mjs"]],
+];
 // pushes that touch only these skip the local suite too
 const NO_SUITE = [/^albums\//, /^handoffs\//, /\.md$/];
 
@@ -78,9 +89,19 @@ if (process.argv.includes("--install")) {
   console.log("prepush: core.hooksPath = .githooks (this clone and all its worktrees)");
   process.exit(0);
 }
+const step = (name, cmd, args) => {
+  const t = Date.now();
+  const r = spawnSync(cmd, args, { cwd: ROOT, env, stdio: "inherit" });
+  const secs = ((Date.now() - t) / 1000).toFixed(1);
+  if (r.status !== 0) refuse(`${name} failed (${secs} s)`);
+  console.log(`pre-push: ${name} ok (${secs} s)`);
+};
 const stdin = process.stdin.isTTY ? "" : readFileSync(0, "utf8");
 const refs = gatedRefs(stdin);
-if (!refs.length) process.exit(0);
+if (!refs.length) {
+  if (branchRefs(stdin, git("rev-parse", "HEAD")).length) for (const [name, args] of BRANCH_CHECKS) step(name, process.execPath, args);
+  process.exit(0);
+}
 
 if (refs.some(r => r.remoteRef === "refs/heads/main")) {
   const red = redMainCheck();
@@ -98,14 +119,6 @@ const dirty = git("status", "--porcelain", "--untracked-files=all", "--", "src",
 if (dirty) refuse("uncommitted or untracked files the checks would see but the push would not carry:\n    " + dirty.split("\n").join("\n    ") + "\n  commit them (or stash) and push again");
 
 const t0 = Date.now();
-const step = (name, cmd, args) => {
-  const t = Date.now();
-  const r = spawnSync(cmd, args, { cwd: ROOT, env, stdio: "inherit" });
-  const secs = ((Date.now() - t) / 1000).toFixed(1);
-  if (r.status !== 0) refuse(`${name} failed (${secs} s)`);
-  console.log(`pre-push: ${name} ok (${secs} s)`);
-};
-
 for (const r of refs) {
   const range = ZERO.test(r.remoteSha) ? null : `${r.remoteSha}..${r.localSha}`;
   step(`changelog check ${range ? range.replace(/(\w{8})\w*\.\.(\w{8})\w*/, "$1..$2") : "(new branch)"}`, process.execPath, ["tools/changelog-check.mjs", ...(range ? ["--range", range] : [])]);
