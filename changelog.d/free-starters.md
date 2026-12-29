@@ -1,0 +1,1 @@
+- The Moonlight Sonata starter comes from its first printed edition of 1802: we entered it again from the old print, and About says so. You hear almost no change: in bars 63 and 65 one A is held, as printed, where it was struck twice. A copy you saved stays as it is.
