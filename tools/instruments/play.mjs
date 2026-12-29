@@ -58,7 +58,7 @@ export function playNote(inst, samples, {key = 60, vel = 100, hold = 0.5, sample
   if (r.fixedPitch) ratio = Math.pow(2, ((r.fixedKey != null ? r.fixedKey : r.keyLo) - r.rootKey) / 12);
   if (inst.maxRatio) ratio = Math.min(inst.maxRatio, ratio);
   const step = ratio * smp.rate / sampleRate;
-  const relSecs = rc.mode === "exp-time" ? rc.seconds : (rc.points && rc.points.length ? rc.points[rc.points.length - 1][0] : 0);
+  const relSecs = rc.mode === "exp-time" || rc.mode === "line-time" ? rc.seconds : (rc.points && rc.points.length ? rc.points[rc.points.length - 1][0] : 0);
   const N = Math.ceil((hold + Math.min(tail, relSecs + 0.01)) * sampleRate);
   const out = new Float32Array(N);
   const pcm = smp.pcm, loop = smp.loop && smp.loop.end > smp.loop.start ? smp.loop : null;
@@ -73,10 +73,11 @@ export function playNote(inst, samples, {key = 60, vel = 100, hold = 0.5, sample
       if (i === iOff) {
         relLevel = envLevel(env.points, t, env.repeat);
         if (rc.mode === "exp-time") { const fl = rc.floor || 1 / 32767; floorRatio = relLevel > fl ? Math.log(fl / relLevel) : 0; }
-        else relT0 = timeAtLevel(rc.points || [], relLevel);
+        else if (rc.mode !== "line-time") relT0 = timeAtLevel(rc.points || [], relLevel);
       }
       const tr = (i - iOff) / sampleRate;
       if (rc.mode === "exp-time") lv = tr >= rc.seconds ? 0 : relLevel * Math.exp(floorRatio * tr / Math.max(1e-9, rc.seconds));
+      else if (rc.mode === "line-time") lv = relLevel * Math.max(0, 1 - tr / Math.max(1e-9, rc.seconds));
       else lv = envLevel(rc.points || [], relT0 + tr, null);
       if (lv <= 1e-6 && tr > 0) break;
     }

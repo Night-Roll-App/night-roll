@@ -159,9 +159,21 @@ export function cleared(fault, row, x, L = LIMITS) {
   return fault.id === "mute-voice" && !x.voices.some(v => v && v.missing > 0.2);
 }
 
+// The same for a Nintendo 64 song: row.game is its row of the comparison with the game's own sound code (compareAlbum),
+// with usual = the album's middle level difference. A song that code plays as we do from its first second to its last is
+// as long as we say, whatever length the ripper wrote in the file (one says 12 s of a tune that comes round after 53);
+// one as far from the game's own level as the rest of its album is as quiet in the game.
+export const GAME_LEVEL = 3; // dB
+export function clearedByGame(fault, row) {
+  const g = row.game;
+  if (!g || g.error || g.say !== "good") return false;
+  if (fault.id === "quiet" || fault.id === "loud") return Math.abs(g.level - g.usual) <= GAME_LEVEL;
+  return fault.id === "long" && g.heard >= row.secs - 1;
+}
+
 // What is wrong with one song. row: {title, stated (the file's own length, s), secs (the import's length), looped,
 // effect, error?, silent?, facts?}. Returns [{id, detail}] — id is one of FAULTS.
-export const songFaults = (row, L = LIMITS) => faultsOf(row, L).filter(f => !cleared(f, row, row.exact, L));
+export const songFaults = (row, L = LIMITS) => faultsOf(row, L).filter(f => !cleared(f, row, row.exact, L) && !clearedByGame(f, row));
 function faultsOf(row, L) {
   const out = [], f = row.facts, add = (id, detail) => out.push({id, detail});
   if (row.error) { add("error", row.error); return out; }

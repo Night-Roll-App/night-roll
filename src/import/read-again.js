@@ -45,7 +45,8 @@ import { impCheckStale } from "./import-check.js";
 // Nintendo 64, revision 2 (#3837): every game that plays with the SDK's own sound code sounds different now (the volume
 // law, the effect), some at another speed or with parts that were missing. A song is read again only when the reader's
 // answer is higher than the revision it was read at; the games with Nintendo's own driver answer 0 and are only marked.
-export const IMP_READ_REV = 1, IMP_N64_REV = 2;
+// Revision 3 (#3863): the same for a game whose effect has a line for each side; the others answer 2 and are only marked.
+export const IMP_READ_REV = 1, IMP_N64_REV = 3;
 const impReadOnce = async (sess, bytes, parsed, slot, secs, stated, abort) => {
   const w = await capWorkerCapture(sess, {bytes, fileName: "", slot, secs, stated}, () => {}, abort);
   return w ? w.cap : captureChipTrack(sess.chip, sess.M, parsed, slot, secs, null, stated);

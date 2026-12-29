@@ -9,7 +9,8 @@
 //           songGainDb) — in memory; nothing is played.
 //   theirs  a program outside this repo runs the game's code: NR_USF_PCM=<program>, called as
 //           <program> <seconds> <out.s16> <flags> <section files…>, prints the sample rate. lazyusf2 does (it holds
-//           GPL-2 code, so it stays outside). Flags: c = _enablecompare, f = _enableFIFOfull, l = low-level sound.
+//           GPL-2 code, so it stays outside). Flags: c = _enablecompare, f = _enableFIFOfull, l = low-level sound, i = a task of
+//           the RSP ends at once (lazyusf2: g_delay_sp = 0 after the first usf_render; see gameSound).
 //
 // One line a song: like (0..1, the notes over time: both spectra in semitones), other (the best of the album's other
 // songs), drift (ms the two run apart by the end), level (dB, ours before the song gain; the emulator's own scale is
@@ -25,6 +26,7 @@ import { openApp, zipFiles } from "../library-test.mjs";
 import { RUNNERS } from "../chip-worker.mjs";
 import { spread } from "../../src/import/song-check.js";
 import { loudMeter, songGainDb } from "../../src/audio/loudness.js";
+import { tickSeconds } from "./seq-libultra.mjs";
 
 const RATE = 32000, N = 8192, HOP = 2048, BANDS = 84, LOW = 32.7;
 // A song outside any of these is named. lead: it must be this much more like its own song than like any other, but for a
@@ -124,9 +126,45 @@ export function bestCompare(a, b, ead = false) {
   return c;
 }
 
+// A stretched picture keeps the pitches the emulator made at its own speed, and a roll of quick strikes is a sound of
+// its own there: each strike cuts the one before at another place, so the notes that ring out of it are others (the
+// strikes come 16 a second, in the emulator 15.3). Such a song is played by us as slowly as the emulator plays it, and
+// the two sounds are compared as they are, against the same limits. render(by) → our picture, `by` times as slow.
+export const PACES = [1.03, 1.035, 1.04, 1.045, 1.05, 1.055];
+export async function atItsPace(c, b, render) {
+  const fine = q => q.like >= GOOD.like && q.swing <= GOOD.swing && q.tone <= GOOD.tone && q.side <= GOOD.side && !(apart(q) && !q.slow);
+  if (fine(c)) return c;
+  let best = c;
+  for (const by of PACES) { const q = compare(await render(by), b); if (q.like > best.like && !apart(q)) best = {...q, slow: +((by - 1) * 100).toFixed(2), replayed: true}; }
+  return best;
+}
+
+// A song that draws its next section by lot (the reader's answer says where: res.picks): we play every section once, in
+// order, the game in an order of its own. Each section the game played is looked for among ours and the two are compared
+// against the same limits; what the song gets is its worst section. at: the rows of ours where a section starts, and the
+// end. → compare's answer with sections: which of ours the game drew, in turn; null when there is nothing to go by.
+export function bySections(ours, game, at) {
+  const five = ours.hop / 0.005, cut = (p, from, to) => ({rows: p.rows.slice(from, to), l: p.l.slice(from, to), r: p.r.slice(from, to), hop: p.hop, env: p.env.slice(Math.round(from * five), Math.round(to * five))});
+  const parts = at.slice(0, -1).map((f, i) => cut(ours, f, at[i + 1])).map((p, i) => ({p, i, n: p.rows.length})).filter(x => x.n * ours.hop >= 2), got = [];
+  for (let g = 0; parts.length > 1;) {
+    const from = Math.max(0, g - 6);
+    let best = null;
+    for (const x of parts) { if (from + x.n > game.rows.length) continue; const b = cut(game, from, from + x.n + 60), c = bestLag(x.p, b, 0); if (!best || c.like > best.like) best = {...c, x, b}; }
+    if (!best) break;
+    got.push({...compare(best.x.p, best.b), i: best.x.i, n: best.x.n});
+    g = from + best.lag + best.x.n;
+  }
+  if (got.length < 2) return null;
+  const worst = k => Math.max(...got.map(q => Math.abs(q[k])));
+  return {...got[0], like: Math.min(...got.map(q => q.like)), drift: worst("drift"), level: mid(got.map(q => q.level)), swing: worst("swing"), tone: worst("tone"), side: worst("side"), heard: Math.min(...got.map(q => q.heard)), sections: got.map(q => q.i)};
+}
+
 // ---- ours: the song as the player mixes it. app: the vm; r: impCaptureRun's answer; a part no track plays is not heard
-export async function playerMix(app, M, {bytes, libs, slot, tracks, secs}) {
-  const run = RUNNERS.usf, res = await run.run(M, run.parse(M)(bytes, libs), slot, secs, () => {}), st = run.stream(M, res, {sampleRate: RATE});
+// slow: every tick that many times as long (atItsPace)
+export async function playerMix(app, M, {bytes, libs, slot, tracks, secs, slow = 1}) {
+  const run = RUNNERS.usf, res = await run.run(M, run.parse(M)(bytes, libs), slot, secs, () => {});
+  if (slow !== 1) res.result = {...res.result, tempos: res.result.tempos.map(t => ({...t, bpm: t.bpm / slow}))};
+  const st = run.stream(M, res, {sampleRate: RATE});
   const names = st.tracks, C = app.context;
   C.__names = names; C.__tracks = tracks;
   C.__stereo = !!run.stereo; // the app asks its rendered buffers whether a part has its place already (chipPlaced); with none it panned every part twice
@@ -147,15 +185,27 @@ export async function playerMix(app, M, {bytes, libs, slot, tracks, secs}) {
     all.push(wl, wr); at += n; // the level the player measures: every rendered part, whether it plays or not
   }
   const m = all.result(), out = loudMeter(RATE); out.push(L, R);
-  return {L, R, ead: !!(res.result && res.result.gen), lost: [...lost], heard: [...heard], song: m, gain: songGainDb(m), out: +(out.result().lufs + songGainDb(m)).toFixed(1)};
+  const picks = res.result && res.result.picks || [];
+  return {L, R, ead: !!(res.result && res.result.gen), picks: picks.map(t => tickSeconds(res.result.tempos, t)), lost: [...lost], heard: [...heard], song: m, gain: songGainDb(m), out: +(out.result().lufs + songGainDb(m)).toFixed(1)};
 }
 
 // ---- theirs
 const sections = b => { const d = Buffer.from(b.buffer, b.byteOffset, b.byteLength); return d.subarray(16, 16 + d.readUInt32LE(4)); };
-export function gameSound(prog, dir, {bytes, libs, secs, tags}) {
+// A song that hangs is tried once more with flag i. One set hangs without it, every song: the emulator lets a graphics
+// task last a while, the game's scheduler then finds it running when the sound's turn comes and asks whether it gave way
+// (osSpTaskYielded) — which never happened while the rip was made, so that function is not in it, and the scheduler
+// stops for good. rip: what is known of this rip, {hangs: true} after the first such song.
+export function gameSound(prog, dir, song, rip = {}, wait = 60000) {
+  if (rip.hangs) return runGame(prog, dir, song, "i", wait);
+  try { return runGame(prog, dir, song, "", wait); } catch (err) { if (err.code !== "ETIMEDOUT") throw err; }
+  const r = runGame(prog, dir, song, "i", wait);
+  rip.hangs = true;
+  return r;
+}
+function runGame(prog, dir, {bytes, libs, secs, tags}, more, wait) {
   const files = [...Object.values(libs), bytes].map((b, i) => { const f = path.join(dir, "s" + i); writeFileSync(f, sections(b)); return f; }), out = path.join(dir, "o.s16");
-  const has = k => Object.keys(tags || {}).some(t => t.toLowerCase() === k && tags[t] !== "0"), flags = "-" + (has("_enablecompare") ? "c" : "") + (has("_enablefifofull") ? "f" : "") + (process.env.NR_USF_LOW ? "l" : "");
-  const rate = +execFileSync(prog, [String(secs), out, flags, ...files], {stdio: ["ignore", "pipe", "ignore"], timeout: 60000}).toString().trim() || 0, b = readFileSync(out), n = b.length >> 2, L = new Float32Array(n), R = new Float32Array(n);
+  const has = k => Object.keys(tags || {}).some(t => t.toLowerCase() === k && tags[t] !== "0"), flags = "-" + (has("_enablecompare") ? "c" : "") + (has("_enablefifofull") ? "f" : "") + (process.env.NR_USF_LOW ? "l" : "") + more;
+  const rate = +execFileSync(prog, [String(secs), out, flags, ...files], {stdio: ["ignore", "pipe", "ignore"], timeout: wait}).toString().trim() || 0, b = readFileSync(out), n = b.length >> 2, L = new Float32Array(n), R = new Float32Array(n);
   for (let i = 0; i < n; i++) { L[i] = b.readInt16LE(i * 4) / 32768; R[i] = b.readInt16LE(i * 4 + 2) / 32768; }
   return {L: atRate(L, rate), R: atRate(R, rate), rate: RATE};
 }
@@ -180,11 +230,11 @@ export function verdict(r) {
 }
 
 const f1 = (x, d = 1) => Number.isFinite(x) ? x.toFixed(d) : "-";
-export const sayRow = r => r.say + (r.error ? " (" + r.error + ")" : ` | like ${f1(r.like, 2)} other ${f1(r.other, 2)} drift ${r.drift} ms${r.slow ? " (the emulator plays it " + r.slow + " % slow)" : ""} level ${f1(r.level)} swing ${f1(r.swing)} tone ${f1(r.tone)} side ${f1(r.side)} parts ${r.parts} lost ${r.lost.length} | song ${r.song} LUFS gain ${r.gain} plays at ${r.out}`);
+export const sayRow = r => r.say + (r.error ? " (" + r.error + ")" : ` | like ${f1(r.like, 2)} other ${f1(r.other, 2)} drift ${r.drift} ms${r.slow ? " (the emulator plays it " + r.slow + " % slow)" : ""}${r.sections ? " (drawn by lot; the game played our sections " + r.sections.join(", ") + ")" : ""} level ${f1(r.level)} swing ${f1(r.swing)} tone ${f1(r.tone)} side ${f1(r.side)} parts ${r.parts} lost ${r.lost.length} | song ${r.song} LUFS gain ${r.gain} plays at ${r.out}`);
 // One open album (openApp's open): songs `pick` (row numbers) compared. → rows {n, title, say, …}; say: "good", what is
 // wrong, or, with none: true, why there is nothing to compare with (the emulator gave up or stayed silent).
 export async function compareAlbum(app, o, {prog, dir, secs: max = 120, pick = [...o.list.keys()], name = ""}) {
-  const M = o.sess.M, rows = [], pics = [];
+  const M = o.sess.M, rows = [], pics = [], rip = {};
   let stuck = 0; // songs in a row the emulator hung in: after three it plays none of this rip (a minute each to find out)
   for (const j of pick) {
     const e = o.list[j], bytes = o.sess.rows[e.n].bytes, r = {album: name, n: j + 1, title: e.title};
@@ -197,12 +247,18 @@ export async function compareAlbum(app, o, {prog, dir, secs: max = 120, pick = [
       if (!cap) throw new Error("silent");
       const secs = Math.max(1, Math.min(max, cap.cap.secs)), mix = await playerMix(app.app, M, {bytes, libs: o.libs, slot: 1, tracks: cap.tracks, secs}), u = M.parseUSF(bytes);
       theirs = true;
-      const game = gameSound(prog, dir, {bytes, libs: o.libs, secs: secs + 4, tags: {...Object.assign({}, ...Object.values(o.libs).map(b => M.parseUSF(b).tags)), ...u.tags}});
+      const game = gameSound(prog, dir, {bytes, libs: o.libs, secs: secs + 4, tags: {...Object.assign({}, ...Object.values(o.libs).map(b => M.parseUSF(b).tags)), ...u.tags}}, rip);
       theirs = false; stuck = 0;
       if (!game.L.some(x => Math.abs(x) > 1e-3)) { Object.assign(r, {none: true, error: "the game's code gave no sound in the emulator"}); continue; }
       const a = picture(mix.L, mix.R, RATE), b = picture(game.L, game.R, game.rate);
       pics.push({r, a, b});
       Object.assign(r, {secs: +secs.toFixed(1), parts: mix.heard.length, lost: mix.lost, song: mix.song.lufs, gain: +mix.gain.toFixed(1), out: mix.out}, bestCompare(a, b, mix.ead));
+      if (mix.ead) Object.assign(r, await atItsPace(r, b, async slow => { const m = await playerMix(app.app, M, {bytes, libs: o.libs, slot: 1, tracks: cap.tracks, secs, slow}); return picture(m.L, m.R, RATE); }));
+      if (mix.picks.length > 1 && verdict({...r, other: 0}) !== "good") {
+        const slow = 1 + (r.slow || 4.5) / 100, m = await playerMix(app.app, M, {bytes, libs: o.libs, slot: 1, tracks: cap.tracks, secs: cap.cap.secs * slow, slow}), p = picture(m.L, m.R, RATE);
+        const c = bySections(p, b, [0, ...m.picks.map(t => Math.round(t / p.hop)), p.rows.length].filter((x, i, all) => i === 0 || x > all[i - 1]));
+        if (c && c.like > r.like) Object.assign(r, c, {slow: +((slow - 1) * 100).toFixed(2)});
+      }
     } catch (err) { r.error = theirs ? "the emulator did not finish this song" : String(err && err.message || err).slice(0, 200); if (theirs) { r.none = true; stuck++; } }
   }
   for (const p of pics) { p.r.other = 0; for (const q of pics) if (q !== p) {

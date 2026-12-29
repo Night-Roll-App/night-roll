@@ -4,13 +4,13 @@
 // Run: node tools/run-tests.mjs library-test
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { songFacts, songFaults, albumFaults, cleared, exactFaults, gameFaults, spread, LIMITS } from "../src/import/song-check.js";
+import { songFacts, songFaults, albumFaults, cleared, clearedByGame, exactFaults, gameFaults, spread, LIMITS } from "../src/import/song-check.js";
 import { runLibrary, engineOf } from "../tools/library-test.mjs";
 import { buildReport, reportHtml, sentence, plainError } from "../tools/library-report.mjs";
-import { compare, bestCompare, picture, verdict } from "../tools/n64/player-check.mjs";
+import { compare, bestCompare, picture, verdict, atItsPace, bySections, gameSound } from "../tools/n64/player-check.mjs";
 import { REFS, matchSong } from "../tools/import-audit.mjs";
 import { zipOf } from "./helpers/zip-of.mjs";
 import { makeTestNSF } from "../tools/nsf/make-test-nsf.mjs";
@@ -206,4 +206,52 @@ test("two sounds side by side: a held end is no second apart; a real other speed
   const a = tones(tune(1), 9), b = tones(tune(1.0475), 10), full = c => ({lost: [], parts: 1, other: 0, ...c});
   assert.match(verdict(full(bestCompare(a, b, false))), /runs apart|not the same/);
   const ead = bestCompare(a, b, true); assert.ok(ead.slow >= 4 && ead.slow <= 5.5, JSON.stringify(ead));
+});
+
+test("a roll of quick strikes rings at the pace of its strikes: it is held against the emulator at the emulator's pace, and only then alike", async () => {
+  const R32 = 32000, secs = 6;
+  // each strike cuts the one before and starts the wave again: lines at whole multiples of the strikes a second
+  const roll = (by, hz) => { const n = Math.round(R32 * 0.0625 * by), x = new Float32Array(secs * R32); for (let i = 0; i < x.length; i++) { const j = i % n, on = i / R32 % (2 * by) < 1.5 * by; x[i] = on ? 0.3 * Math.exp(-j / 6000) * Math.sin(2 * Math.PI * hz * j / R32) : 0; } return picture(x, x, R32); };
+  const full = c => ({lost: [], parts: 1, other: 0, ...c}), game = roll(1.045, 72);
+  const plain = bestCompare(roll(1, 72), game, true);
+  assert.match(verdict(full(plain)), /not the same music/, JSON.stringify(plain));
+  const at = await atItsPace(plain, game, async by => roll(by, 72));
+  assert.equal(verdict(full(at)), "good", JSON.stringify(at)); assert.deepEqual([at.slow, at.replayed], [4.5, true]);
+  const wrong = await atItsPace(bestCompare(roll(1, 107), game, true), game, async by => roll(by, 107));
+  assert.notEqual(verdict(full(wrong)), "good", "another drum stays wrong at any pace: " + JSON.stringify(wrong));
+});
+
+test("a rip the emulator hangs in is tried with tasks that end at once, and from then on straight away; any other failure is not", {timeout: 100000}, () => {
+  const tmp = mkdtempSync(path.join(tmpdir(), "nr-hang-"));
+  try {
+    const prog = path.join(tmp, "prog"), log = path.join(tmp, "log"), song = {bytes: Uint8Array.from([0x50, 0x53, 0x46, 0x21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), libs: {}, secs: 1, tags: {}};
+    writeFileSync(prog, `#!/bin/sh\necho "$3" >> "${log}"\ncase "$3" in *i*) ;; *) exec sleep 30 ;; esac\nprintf 'aaaabbbb' > "$2"\necho 32000\n`); chmodSync(prog, 0o755);
+    const rip = {}, x = gameSound(prog, tmp, song, rip, 2500);
+    assert.equal(x.L.length, 2); assert.equal(rip.hangs, true);
+    gameSound(prog, tmp, song, rip, 2500);
+    assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), ["-", "-i", "-i"]);
+    writeFileSync(prog, "#!/bin/sh\nexit 3\n"); assert.throws(() => gameSound(prog, tmp, song, {}, 2500), e => e.code !== "ETIMEDOUT");
+  } finally { rmSync(tmp, {recursive: true, force: true}); }
+});
+
+test("the game's own sound settles a length and a level the report doubts, and nothing else", () => {
+  const game = {say: "good", heard: 52.6, level: 0.5, usual: 0.4}, row = {secs: 52.65, game};
+  assert.equal(clearedByGame({id: "long"}, row), true);
+  assert.equal(clearedByGame({id: "quiet"}, row), true);
+  assert.equal(clearedByGame({id: "clip"}, row), false);
+  assert.equal(clearedByGame({id: "long"}, {...row, secs: 90}), false, "only as far as it was heard");
+  assert.equal(clearedByGame({id: "quiet"}, {...row, game: {...game, level: 9}}), false);
+  for (const g of [null, {...game, say: "runs apart"}, {...game, error: "x"}]) assert.equal(clearedByGame({id: "long"}, {...row, game: g}), false);
+});
+
+test("a song that draws its sections by lot is held against the game section by section, and by its worst one", () => {
+  const R32 = 32000, tune = (seed, secs) => { const x = new Float32Array(secs * R32); let s = seed; for (let t = 0; t < secs * 4; t++) { s = (s * 1103515245 + 12345) % 2147483648; const hz = 110 * 2 ** (Math.floor(s / 65536) % 36 / 12); for (let i = 0; i < R32 / 4; i++) x[t * R32 / 4 + i] = 0.2 * Math.sin(2 * Math.PI * hz * i / R32) * Math.min(1, i / 200, (R32 / 4 - i) / 200); } return x; };
+  const part = [tune(1, 6), tune(2, 8), tune(3, 6), tune(4, 6)], pic = list => { const x = new Float32Array(list.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of list) { x.set(p, at); at += p.length; } return picture(x, x, R32); };
+  const ours = pic(part), at = [0, 6, 14, 20].map(t => Math.round(t / ours.hop)).concat(ours.rows.length), full = c => ({lost: [], parts: 1, other: 0, ...c});
+  const game = pic([part[2], part[1], part[1], part[0], part[2], new Float32Array(R32 / 2)]), r = bySections(ours, game, at);
+  assert.match(verdict(full(compare(ours, game))), /not the same music/);
+  assert.deepEqual(r.sections, [2, 1, 1, 0, 2]); assert.equal(verdict(full(r)), "good", JSON.stringify(r));
+  const other = bySections(ours, pic([part[2], tune(9, 8), part[0], new Float32Array(R32 / 2)]), at);
+  assert.match(verdict(full(other)), /not the same music/, "one section that is not ours: " + JSON.stringify(other));
+  assert.equal(bySections(ours, game, [0, ours.rows.length]), null, "a song of one section draws nothing");
 });

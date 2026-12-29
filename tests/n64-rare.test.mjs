@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
 import { inflateRaw, decompress1172, is1172, parseCSeq, cseqNotes, unrollTracks, findMusicTable, miniOverrideWords, miniRareTrack,
-         findRareBankFile, readRareBank, isKitInstrument, envelopeGain, renderRare, rareSequenceOfSet, ENV_FLOOR, panGains,
+         findRareBankFile, readRareBank, isKitInstrument, renderRare, rareSequenceOfSet, ENV_FLOOR, panGains,
          findFxParams, SdkFx, SMALLROOM_FX, attachGains, parse1172, findRamSequences, miniRamSequence, findSeqFileInRam,
          miniOverrideRegs, findRareBanks, sampleDecay, attachVoiceShapes, SHAPE_LEVELS, findSeqPlayers, maskedChannels, tagSeconds, findSongRows, banksOfFile,
          volumeSquared, mixEnvelope, rampsByFactor, voiceRate, unpackRnc1, rncWhole, findNumberedSongs, findRunningFx, ownTracks } from "../tools/n64/rare.mjs";
@@ -237,21 +237,21 @@ test("ALBankFile in RAM: found by its 'B1' header, read through its pointers; si
   assert.equal(bank.instrument(2), null);
 });
 
-test("envelopeGain: exponential ramps between the SDK's endpoints — instant attack, held decay, release to the floor", () => {
+test("mixEnvelope by a constant factor: exponential ramps between the SDK's endpoints — instant attack, held decay, release to the floor", () => {
   const out = new Float32Array(400);
-  const n = envelopeGain({attackTime: 0, decayTime: -1, releaseTime: 100000, attackVolume: 127, decayVolume: 127}, 1000, 200, out);
+  const n = mixEnvelope({attackTime: 0, decayTime: -1, releaseTime: 100000, attackVolume: 127, decayVolume: 127}, 1000, 200, out, false, true);
   assert.equal(n, 300);
   assert.ok(Math.abs(out[0] - 1) < 1e-6 && Math.abs(out[199] - 1) < 1e-6, "held at the attack volume");
   assert.ok(out[250] < out[200] && out[250] > out[299], "release falls");
   assert.ok(Math.abs(out[299] - ENV_FLOOR) < 1e-4, "reaches the floor at the release time");
   // decay to half over 100 ms: geometric, so the midpoint is 1/sqrt(2)
   const d = new Float32Array(400);
-  envelopeGain({attackTime: 0, decayTime: 100000, releaseTime: 1000, attackVolume: 127, decayVolume: 64}, 1000, 300, d);
+  mixEnvelope({attackTime: 0, decayTime: 100000, releaseTime: 1000, attackVolume: 127, decayVolume: 64}, 1000, 300, d, false, true);
   assert.ok(Math.abs(d[49] - Math.pow(64 / 127, 0.5)) < 0.02, "geometric midpoint " + d[49]);
   assert.ok(Math.abs(d[150] - 64 / 127) < 1e-3, "holds the decay volume");
   // an attack of 50 ms rises from the floor to 1
   const a = new Float32Array(400);
-  envelopeGain({attackTime: 50000, decayTime: -1, releaseTime: 1000, attackVolume: 127, decayVolume: 127}, 1000, 300, a);
+  mixEnvelope({attackTime: 50000, decayTime: -1, releaseTime: 1000, attackVolume: 127, decayVolume: 127}, 1000, 300, a, false, true);
   assert.ok(a[0] < 0.001 && a[49] > 0.99 && Math.abs(a[100] - 1) < 1e-6);
 });
 
@@ -802,13 +802,13 @@ test("songs an older reader read wrong are read again by themselves: new notes, 
   const after = await Promise.all(["first-song", "second-song", "held-song"].map(read));
   assert.equal(new Set(after.map(x => x.p.join())).size, 3, "three songs: " + JSON.stringify(after.map(x => x.p)));
   after.forEach((x, i) => {
-    assert.deepEqual([x.title, x.order, x.composer, x.mine, x.kept, x.rev], [before[i].title, i + 1, "Him", "song", true, 2]);
+    assert.deepEqual([x.title, x.order, x.composer, x.mine, x.kept, x.rev], [before[i].title, i + 1, "Him", "song", true, 3]);
     assert.deepEqual(x.anns, ["his note"], "the old song's loop note goes (these do not loop), his own stays");
     assert.ok(x.secs < 5, "the length is the song's own: " + x.secs);
     assert.equal(x.loud, null); assert.deepEqual(x.effect, {v: 1}, "asked again (impEffectsBackfill): the old one was about the wrong song's length");
   });
   const other = JSON.parse(await app.run(`(async () => JSON.stringify(await draftRead("albums/n64/other/a.mid")))()`));
-  assert.deepEqual([other.readRev, other.tracks.length > 0, other.title], [2, true, "Other"], "only marked");
+  assert.deepEqual([other.readRev, other.tracks.length > 0, other.title], [3, true, "Other"], "only marked");
   assert.equal(app.run(`JSON.parse(songLS.getItem("ff1roll-draft-albums/snes/other/b.mid")).readRev`), undefined, "no other system is looked at");
   app.run("__M.sequenceOfSet = () => { throw new Error('read again'); }; idbNsfGet = async () => { throw new Error('opened again'); }");
   assert.equal(await app.run("impReaderBackfill()"), 0, "once");
@@ -938,4 +938,21 @@ test("tracks left over from a longer song are not this song's", () => {
   const player = valid => ({words: {0x9818: K0(0x9900), 0x9904: valid, 0x990C: 10, 0x9918: K0(0x9000 + cs.tracks[0].offset + 2), 0x991C: K0(0x9000 + cs.tracks[1].offset + 2)}});
   const own = valid => ownTracks(rdramOf(state(player(valid))).ram, {at: 0x9800, song: 0x9000}, song).cs.tracks.filter(t => t).length;
   assert.deepEqual([own(1), own(3)], [1, 2]);
+});
+
+test("an effect with a line for each side: found by its own shape, each side echoes in its own line, the left comes back at 0.707", async () => {
+  const words = {0xA000: 1600, 0xA004: K0(0xA100), 0xA008: 0x01000000, 0xA020: K0(0xB000), 0xA024: K0(0xB000 + 3200), 0xA028: K0(0xB000), 0xA02C: K0(0xB000 + 3200), 0xA100: 0, 0xA104: 800, 0xA108: 0, 0xA10C: 0x40000000};
+  const fx = findRunningFx(rdramOf(state({words})).ram);
+  assert.deepEqual([fx.sections, fx.length, fx.delays[0].output, fx.delays[0].gain, fx.sides.map(x => +x.toFixed(3))], [1, 1600, 800, 0x4000, [0.707, 1]]);
+  assert.equal(findRunningFx(rdramOf(state({words: {...words, 0xA024: K0(0xB000 + 3000)}})).ram), null, "the second line lies right after the first");
+  const withFx = rareSequenceOfSet(seqSet([...tempo(500000), ...note(0, 0, 60, 127, 96), ...END], {extra: Object.fromEntries(Object.entries(words).map(([a, v]) => [PJ64_RDRAM + +a, v]))})).res;
+  assert.equal(withFx.readRev, 3, "such a song is measured again on a device that read it before");
+  const peak = async pan => {
+    const set = seqSet([...tempo(500000), 0, 0xB0, 91, 127, 0, 0xB0, 10, pan, 0, 0xC0, 0, ...note(0, 0, 60, 127, 96), ...END]);
+    const x = Object.values(await renderN64(rareSequenceOfSet(set).res, {set, banks: [0], sampleRate: 22050, fx})).find(v => v && v.l);
+    return ["l", "r"].map(k => x[k].subarray(820, 4000).reduce((m, v) => Math.max(m, Math.abs(v)), 0));
+  };
+  const [ml, mr] = await peak(64), [ll, lr] = await peak(0);
+  assert.ok(Math.abs(ml / mr - 0.707) < 0.03, "in the middle the left echo is the softer one: " + ml + " " + mr);
+  assert.ok(ll > 0.05 && lr < ll * 0.05, "a note on the left echoes on the left only: " + ll + " " + lr);
 });

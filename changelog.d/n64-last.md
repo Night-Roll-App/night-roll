@@ -1,0 +1,2 @@
+- Nintendo 64 games: one more kind of game has its own echo now, left and right kept apart; some of its songs were clearly off before. Its songs are read again by themselves, because their loudness changed with it.
+- Library test: every Nintendo 64 song can be compared with the game now, also those of a set that hung, songs of quick drum rolls and songs that pick their next part by chance.

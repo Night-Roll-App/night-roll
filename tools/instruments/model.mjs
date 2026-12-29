@@ -20,7 +20,7 @@
 //   Envelope = {attack, decay, sustain, release   (seconds / level 0..1: a summary for any sampler),
 //     points: [[t, level], ...]  the driver's own held-key shape, amplitude, piecewise linear, t from key-on,
 //     repeat: {from, to} | null  a looping envelope cycles between these times,
-//     releaseCurve: {mode: "follow" | "exp-time", seconds, points?, floor?},
+//     releaseCurve: {mode: "follow" | "exp-time" | "line-time", seconds, points?, floor?},
 //     raw: the driver's envelope record}
 //   Sample = {rate, length, loop: {start, end} | null, bytes, file: "<hash>.wav", partial?}
 //
@@ -117,7 +117,7 @@ function extrapolateTo(points, target) {
 }
 export function releaseSeconds(rc) {
   if (!rc) return 0;
-  if (rc.mode === "exp-time") return rc.seconds;
+  if (rc.mode === "exp-time" || rc.mode === "line-time") return rc.seconds;
   const pts = rc.points || [];
   for (const [t, l] of pts) if (l <= 0.001) return t;
   return pts.length ? pts[pts.length - 1][0] : 0;
@@ -288,7 +288,7 @@ export class Library {
       return rest;
     };
     return {format: FORMAT, version: VERSION, slug: this.slug, title: this.title, drivers: [...this.drivers], songs: this.songs.length,
-      notes: "rootKey: the key that plays the sample at its native rate (fractional = fine tune). Level = sample × gain × velocity curve × envelope, in the driver renderer's own scale. Envelope points are amplitude while the key is held; releaseCurve 'follow' continues along its points from the level at key-off, 'exp-time' falls exponentially to its floor over its seconds. Kit regions are keyed by the driver's own slot number. nameGuess is a measured guess, never a fact; features are the measurements.",
+      notes: "rootKey: the key that plays the sample at its native rate (fractional = fine tune). Level = sample × gain × velocity curve × envelope, in the driver renderer's own scale. Envelope points are amplitude while the key is held; releaseCurve 'follow' continues along its points from the level at key-off, 'exp-time' falls exponentially to its floor over its seconds, 'line-time' in a straight line to silence. Kit regions are keyed by the driver's own slot number. nameGuess is a measured guess, never a fact; features are the measurements.",
       instruments: this.instruments.map(clean), samples, ...(this.warnings.length ? {warnings: this.warnings} : {})};
   }
 }

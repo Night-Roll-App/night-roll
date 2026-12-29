@@ -208,6 +208,7 @@ export function parseSequence(input, opts = {}) {
   // pieces would never repeat). At a top-level backward jump: the target, the
   // io ports and the rand cycle.
   let steered = false;
+  const picks = []; // the ticks where the song drew what to play next: the comparison with the game goes by them
   const randSites = new Map(); // CE offset -> {k: picks made, n}
   const steerSeen = new Map();
   const randKey = () => [...randSites].map(([a, r]) => a + ":" + (r.k % (r.n || 256))).join(",");
@@ -678,7 +679,7 @@ export function parseSequence(input, opts = {}) {
           // Each site returns 0, 1, 2, … in turn instead: every choice once, in order, deterministic.
           case 0xCE: if (!oot) throw fail("sequence", cmd, at); {
             const n = u8(s), r = randSites.get(at) || {k: 0, n};
-            randSites.set(at, r); player.value = seqVal(n ? r.k % n : r.k & 0xFF); r.k++; steered = true;
+            randSites.set(at, r); player.value = seqVal(n ? r.k % n : r.k & 0xFF); r.k++; steered = true; picks.push(tick);
             warn("this song picks sections at random in the game; the capture plays each choice in turn");
             break;
           }
@@ -758,7 +759,7 @@ export function parseSequence(input, opts = {}) {
   }
   if (!tempos.length || tempos[0].tick !== 0) tempos.unshift({tick: 0, bpm: 120}); // init_sequence_player default
 
-  return {abi, ticksPerBeat: TICKS_PER_BEAT, notes, tempos, endTick: tick, seconds, loop,
+  return {abi, ticksPerBeat: TICKS_PER_BEAT, notes, tempos, endTick: tick, seconds, loop, ...(picks.length ? {picks} : {}),
           truncated, selfModified, ioReads, stubbed: [...stubbed].sort(), warnings, loads,
           channels: [...new Set(notes.map(n => n.ch))].sort((a, b) => a - b)};
 }

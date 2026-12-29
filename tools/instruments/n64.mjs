@@ -28,7 +28,8 @@
 // tuning, native rate 32000 Hz), keyBase − detune/100 (Rare, native rate =
 // the bank's). Level: EAD velocity² with the envelope's own level squared
 // (sm64: (level × 4.3498e-5)², oot: the ADSR's float), Rare velocity × the
-// sound's and instrument's volumes × its envelope.
+// sound's and instrument's volumes × its envelope, all squared where the game's
+// synthesizer squares a volume (volumeSquared).
 import { readFileSync, readdirSync } from "node:fs";
 import { join, basename } from "node:path";
 import { loadUSF, rdramOf } from "../n64/usf.mjs";
@@ -36,7 +37,7 @@ import { sequenceOfSet } from "../n64/capture.mjs";
 import { tickSeconds } from "../n64/seq-libultra.mjs";
 import { findAudioFiles, readBank, readFont, ootMemory, DEFAULT_RELEASE_RATE, OOT_DEFAULT_DECAY_INDEX } from "../n64/bank.mjs";
 import { Adsr, OotAdsr, ootDecayRate, UPDATES_PER_SECOND, OOT_UPDATES_PER_SECOND, N64_RATE } from "../n64/render.mjs";
-import { findRareBanks, readRareBank, isKitInstrument, envelopeGain, ENV_FLOOR } from "../n64/rare.mjs";
+import { findRareBanks, readRareBank, isKitInstrument, mixEnvelope, volumeSquared, rampsByFactor, ENV_FLOOR } from "../n64/rare.mjs";
 import { simplify, summarize, round, sigOf } from "./model.mjs";
 
 const VOL_SCALE = 4.3498e-5; // render.mjs process_notes: adsr level → ~1/23000 (the render's constant)
@@ -88,17 +89,18 @@ function runUpdates(adsr, ups, maxHold, amp) {
   }
   return {points: simplify(pts, 0.002), repeat};
 }
-// Rare: envelopeGain (the SDK's exponential alSynSetVol ramps), sampled at 2 kHz
-export function rareEnvelope(env) {
+// Rare and the SDK's players: mixEnvelope, the render's own, sampled at 2 kHz. squared, factor: what that game's
+// synthesizer does with a volume (volumeSquared, rampsByFactor); the release is a straight line unless it goes by a factor.
+export function rareEnvelope(env, {squared = false, factor = false} = {}) {
   const e = env || {attackTime: 0, decayTime: -1, releaseTime: 0, attackVolume: 127, decayVolume: 127};
-  const key = "r" + JSON.stringify([e.attackTime, e.decayTime, e.releaseTime, e.attackVolume, e.decayVolume]);
+  const key = "r" + JSON.stringify([e.attackTime, e.decayTime, e.releaseTime, e.attackVolume, e.decayVolume, squared, factor]);
   if (envCache.has(key)) return envCache.get(key);
   const R = 2000, hold = R * 12, buf = new Float32Array(hold + R * 12);
-  envelopeGain(e, R, hold, buf);
-  const pts = []; // envelopeGain's value k is the gain AT output sample k (a 0 attack starts at full level)
+  mixEnvelope(e, R, hold, buf, squared, factor);
+  const pts = []; // mixEnvelope's value k is the gain AT output sample k (a 0 attack starts at full level)
   let steady = 0;
   for (let i = 0; i < hold; i++) { pts.push([i / R, buf[i]]); if (i && buf[i] === buf[i - 1]) { if (++steady > R) break; } else steady = 0; }
-  const releaseCurve = {mode: "exp-time", seconds: round(Math.max(1, Math.round((e.releaseTime || 0) / 1e6 * R)) / R, 5), floor: ENV_FLOOR};
+  const releaseCurve = {mode: factor ? "exp-time" : "line-time", seconds: round(Math.max(1, Math.round((e.releaseTime || 0) / 1e6 * R)) / R, 5), ...(factor ? {floor: ENV_FLOOR} : {})};
   const points = simplify(pts, 0.002);
   const out = {...summarize(points, releaseCurve), points, repeat: null, releaseCurve,
     raw: {kind: "libaudio-alenvelope", attackTime: e.attackTime, decayTime: e.decayTime, releaseTime: e.releaseTime, attackVolume: e.attackVolume, decayVolume: e.decayVolume}};
@@ -221,7 +223,7 @@ function eadSong(lib, title, set, seq, res, secs, gen, loc) {
 function rareSong(lib, title, set, seq, res, secs) {
   lib.drivers.add("rare");
   const {ram} = rdramOf(set.state);
-  const list = findRareBanks(ram);
+  const list = findRareBanks(ram), squared = volumeSquared(ram), factor = rampsByFactor(ram), law = v => squared ? v * v : v;
   if (!list.length) throw new Error("no sound bank in this rip's memory");
   const want = seq.banks && seq.banks.length ? seq.banks[0] : 0;
   const entry = list[want] || list[0];
@@ -240,20 +242,20 @@ function rareSong(lib, title, set, seq, res, secs) {
     for (const s of inst.sounds) {
       if (!s || !s.keymap || !s.wave) continue;
       const k = s.keymap;
-      const env = rareEnvelope(s.envelope);
+      const env = rareEnvelope(s.envelope, {squared, factor});
       const velHi = k.velocityMax || 127;
       regions.push({keyLo: k.keyMin, keyHi: k.keyMax, ...(k.velocityMin > 0 || velHi < 127 ? {velLo: k.velocityMin, velHi} : {}),
         rootKey: round(k.keyBase - k.detune / 100, 4), ...(kit ? {fixedPitch: true} : {}), src: offer(s.wave, minCov),
-        gain: round(s.sampleVolume / 127 * inst.volume / 127, 5), pan: round((s.samplePan - 64) / 64, 3), envelope: env,
+        gain: round(law(s.sampleVolume / 127 * inst.volume / 127), 5), pan: round((s.samplePan - 64) / 64, 3), envelope: env,
         raw: {keymap: {velocityMin: k.velocityMin, velocityMax: k.velocityMax, keyMin: k.keyMin, keyMax: k.keyMax, keyBase: k.keyBase, detune: k.detune},
               samplePan: s.samplePan, sampleVolume: s.sampleVolume, wave: {base: s.wave.base, len: s.wave.len, type: s.wave.type}}});
       raws.push([k.keyMin, k.keyMax, k.velocityMin, k.velocityMax, k.keyBase, k.detune, s.wave.base, s.wave.len, s.sampleVolume, s.samplePan, env.raw]);
     }
     if (!regions.length) return null;
     const rec = lib.addInstrument({id: `rare:bank@${bankId}:prog${inst.index}`, driver: "rare", bank: bankId, program: inst.index, kind: kit ? "drum-kit" : "melodic",
-      pan: null, gain: round(inst.volume / 127, 5), velocityCurve: "linear", maxRatio: null, envelope: regions[0].envelope, keyRegions: regions,
+      pan: null, gain: round(law(inst.volume / 127), 5), velocityCurve: squared ? "square" : "linear", maxRatio: null, envelope: regions[0].envelope, keyRegions: regions,
       raw: {kind: "libaudio-alinstrument", volume: inst.volume, pan: inst.pan, priority: inst.priority, bendRange: inst.bendRange, soundCount: inst.soundCount, bankSampleRate: bank.sampleRate}},
-      sigOf([raws, inst.volume]), Math.min(...inst.sounds.filter(Boolean).map(s => Math.min(s.present, s.keymap ? s.keymap.present : 0, s.envelope ? s.envelope.present : 0))));
+      sigOf([raws, inst.volume, squared, factor]), Math.min(...inst.sounds.filter(Boolean).map(s => Math.min(s.present, s.keymap ? s.keymap.present : 0, s.envelope ? s.envelope.present : 0))));
     for (const x of rec.keyRegions) if (x.envelope === rec.envelope) delete x.envelope;
     return rec;
   };
