@@ -100,6 +100,7 @@ import * as playerBlind from "./player/blind.js";
 import * as importCapwork from "./import/capwork.js";
 import * as importImportCheck from "./import/import-check.js";
 import * as importReadAgain from "./import/read-again.js";
+import * as importLevelAhead from "./import/level-ahead.js";
 import * as importSongCheck from "./import/song-check.js";
 import * as playerNowplaying from "./player/nowplaying.js";
 import * as playerHelpCorpus from "./player/help-corpus.js";

@@ -27,6 +27,7 @@ import { setInfoImpl as setInfo, logDebugImpl as logDebug } from "../ui/chrome.j
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
 import { impRunning, impPlayerPaint } from "./capture.js";
 import { playerCheckPaint, playerFolderTitle } from "../player/player.js";
+import { loudAlbumForget } from "../audio/levels.js";
 import { spread, sureFault, faultSentence, tuneHash, songSec, LIMITS } from "./song-check.js";
 
 export const IMP_CHECKS = "nr-import-checks"; // {folder: {due: 1, tries} | {at, ok: 1} | {at, fault, bad: [file names], tested}}
@@ -46,7 +47,7 @@ function checksPut(dir, rec) { // null: forget it
 const checkKeys = dir => draftKeys().filter(k => isCaptureKey(k) && folderOf(k) === dir);
 const checkBase = k => k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, "");
 
-export function impCheckAdd(dir) { if (PLAYER && dir) { checksPut(dir, {due: 1}); checkForget(dir); S.impCheck.look = 0; S.impCheck.booted = true; } } // an album came in: whatever was said of it before is about other songs
+export function impCheckAdd(dir) { if (PLAYER && dir) { checksPut(dir, {due: 1}); checkForget(dir); loudAlbumForget(dir); S.levelAhead.tried.clear(); S.impCheck.look = 0; S.impCheck.booted = true; } } // an album came in: whatever was said of it before is about other songs
 export function impCheckStale(dir) { // its songs were read again: what was wrong may be right now
   const r = checksRead()[dir];
   if (r && !r.ok) impCheckAdd(dir);

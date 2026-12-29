@@ -20,7 +20,7 @@ import { jobsFind, yieldTask } from "../model/jobs.js";
 import { parseMidi } from "../midi/parse.js";
 import { CHIPS, chip, chipModules } from "../audio/chip.js";
 import { psfInflater } from "../audio/capcore.js";
-import { loudCacheSlot, loudCacheSlotOld } from "../audio/levels.js";
+import { loudAlbumDrop, loudCacheSlot, loudCacheSlotOld } from "../audio/levels.js";
 import { loudFileHash } from "../audio/loudness.js";
 import { play, stop } from "../audio/transport.js";
 import { openDraftDoc } from "../session/song.js";
@@ -216,6 +216,9 @@ async function readRun() {
       await yieldTask();
       if (readBusy()) { r.held = true; return done; }
       let t = aim();
+      r.aimed = !!t;
+      // the songs that play next are being measured (import/level-ahead.js): one of the two at a time, and what nobody waits for goes second
+      if (!(t && t.key && t.key === S.currentPath) && (S.levelAhead.run || (!t && S.levelAhead.due))) { await new Promise(f => setTimeout(f, 200)); continue; }
       // a song is being made ready to play: the phone's processor is that song's now, unless it is this one he waits for
       if (!(t && t.key && t.key === S.currentPath) && (play.waiting || Date.now() < r.pause || (chip.rendering && chip.rendering === S.songKey))) { await new Promise(f => setTimeout(f, 200)); continue; }
       if (!t) t = a ? {dir: a.dir, key: null} : {dir: await order(() => !!aim() || readBusy()), key: null};
@@ -231,7 +234,7 @@ async function readRun() {
       if (at > 0) album.todo = album.todo.slice(at).concat(album.todo.slice(0, at)); // and on from there
       try {
         if (album.todo.length) {
-          const k = album.todo[0], what = await readSong(album, k, abort);
+          const k = r.song = album.todo[0], what = await readSong(album, k, abort).finally(() => { r.song = null; });
           if (what === "full") return done; // no room for its notes: tried at the next start
           album.todo.shift();
           if (what === "changed") done++;
@@ -248,7 +251,7 @@ async function readRun() {
         if (++faults >= 3) return done;
       }
     }
-  } finally { drop(); }
+  } finally { drop(); r.aimed = false; }
 }
 // The order of the albums nobody waits for. → next(asked): a folder, undefined = none left, null = asked while it looked
 function readOrder(left) {
@@ -303,6 +306,7 @@ const readMark = (k, to, more) => { if (dueTo(k, to)) songLS.setItem(draftStoreK
 // its measured level belongs to the sound the old reader made: kept by the song's file (chip.js chipLoudPending), once by its name
 function readQuietOff(a, k, tr) {
   const h = tr.bytes ? loudFileHash(tr.bytes) + ":1" : (a.hash = a.hash || loudFileHash(a.rec.bytes)) + ":" + tr.n;
+  loudAlbumDrop(k);
   for (const key of [h, k]) { songLS.removeItem(loudCacheSlot(key)); songLS.removeItem(loudCacheSlotOld(key)); }
   impCheckStale(a.dir);
 }
