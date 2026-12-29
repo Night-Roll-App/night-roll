@@ -266,6 +266,16 @@ export function exactFaults(list, names, L = LIMITS) {
   return {n: rows.length, low, unsure, score: median(rows.map(r => r.score)), why: [...count].sort((a, b) => b[1] - a[1]).map(([id, songs]) => ({id, songs})), bad: low >= 2 && low >= 0.5 * rows.length};
 }
 
+// The songs of an N64 album next to the game's own sound code (tools/n64/player-check.mjs compareAlbum's rows), null =
+// never compared, or with an older reader. → {n: songs compared, low: songs that differ, none: songs with nothing to
+// compare with, left: songs nobody compared yet, why: [{id: what differs, songs}], bad}
+export function gameFaults(rows, tested, L = LIMITS) {
+  if (!rows) return {n: 0, low: 0, none: 0, left: tested, why: [], bad: false};
+  const refused = rows.filter(r => r.error && !r.none).length, done = rows.filter(r => !r.error), off = done.filter(r => r.say !== "good"), none = rows.filter(r => r.none).length, count = new Map();
+  for (const r of off) for (const w of r.say.split(", ")) { const id = /parts not played/.test(w) ? "parts" : /^as much like/.test(w) ? "not the same music" : w; count.set(id, (count.get(id) || 0) + 1); }
+  return {n: done.length, low: off.length, none, left: Math.max(0, tested - done.length - none - refused), why: [...count].sort((a, b) => b[1] - a[1]).map(([id, songs]) => ({id, songs})), bad: off.length > 0 && off.length >= L.badShare * done.length};
+}
+
 // N songs spread over the album, the first and the last among them; 0 = all
 export function spread(n, count) {
   if (!count || count >= n) return Array.from({length: n}, (_, i) => i);

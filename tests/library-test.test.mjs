@@ -7,9 +7,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { songFacts, songFaults, albumFaults, cleared, exactFaults, spread, LIMITS } from "../src/import/song-check.js";
-import { runLibrary } from "../tools/library-test.mjs";
+import { songFacts, songFaults, albumFaults, cleared, exactFaults, gameFaults, spread, LIMITS } from "../src/import/song-check.js";
+import { runLibrary, engineOf } from "../tools/library-test.mjs";
 import { buildReport, reportHtml, sentence, plainError } from "../tools/library-report.mjs";
+import { compare, bestCompare, picture, verdict } from "../tools/n64/player-check.mjs";
 import { REFS, matchSong } from "../tools/import-audit.mjs";
 import { zipOf } from "./helpers/zip-of.mjs";
 import { makeTestNSF } from "../tools/nsf/make-test-nsf.mjs";
@@ -167,4 +168,42 @@ test("a jump, a gap or a silent voice the real console has too is the music", ()
   assert.equal(cleared({id: "mute-voice"}, row, {...x, voices: [{missing: 0.9}]}), false);
   assert.equal(cleared({id: "jump"}, row, {...x, score: 50}), false);
   assert.equal(cleared({id: "clip"}, row, x), false);
+});
+
+// ---- Nintendo 64: held against the game's own sound code (#3837) ----
+test("an N64 album nobody compared is not good; a wrong one is bad however clean it sounds; what cannot be compared is said", async () => {
+  const tmp = mkdtempSync(path.join(tmpdir(), "nr-lt-"));
+  try {
+    const dir = path.join(tmp, "in"), out = path.join(tmp, "out"), { mkdirSync } = await import("node:fs");
+    for (const d of [dir, path.join(out, "albums"), path.join(out, "exact")]) mkdirSync(d, {recursive: true});
+    const rows = [0, 1, 2, 3].map(k => ({...row(song({melody: i => 60 + (i * (5 + k)) % 12})), n: k + 1, title: "Tune " + k, key: "k" + k}));
+    const say = (...w) => w.map((s, i) => ({n: i + 1, say: s, ...(s === "not compared" ? {none: true, error: "the emulator did not finish this song"} : {})}));
+    const albums = {right: say("good", "good", "good", "good"), wrong: say("not the same music", "not the same music, runs apart", "good", "good"), one: say("good", "good", "good", "good", "runs apart"),
+      gap: say("good", "good", "good", "not compared"), never: null, stale: say("good", "good", "good", "good")};
+    for (const [a, r] of Object.entries(albums)) {
+      writeFileSync(path.join(dir, a + ".zip"), "x");
+      writeFileSync(path.join(out, "albums", a + ".json"), JSON.stringify({album: a, title: a, kind: "usf", parts: 1, stamp: "1", engine: "e", rows}));
+      if (r) writeFileSync(path.join(out, "exact", "n64-" + a + ".json"), JSON.stringify({engine: a === "stale" ? "old" : engineOf("usf"), stamp: "1", rows: r}));
+    }
+    const rep = buildReport({dir, out}), by = Object.fromEntries(rep.list.map(x => [x.album, x]));
+    assert.deepEqual(Object.keys(albums).map(a => by[a].verdict), ["good", "bad", "some", "unchecked", "unchecked", "unchecked"]);
+    assert.deepEqual([rep.good, rep.some, rep.bad, rep.unchecked], [1, 1, 1, 3]);
+    assert.deepEqual(by.right.says, []);
+    assert.match(by.wrong.says.join(" "), /2 of 4 songs sound different: it is not the same music, and the speed is off/);
+    assert.match(by.gap.says.join(" "), /1 song cannot be compared/); assert.match(by.never.says.join(" "), /nobody knows/); assert.match(by.stale.says.join(" "), /Not compared/);
+    const html = reportHtml(rep);
+    assert.match(html, /1 bad, 3 not compared/); assert.match(html, /never: Not compared/); assert.ok(!/undefined|NaN/.test(html));
+  } finally { rmSync(tmp, {recursive: true, force: true}); }
+  assert.deepEqual(gameFaults([{say: "refused", error: "x"}, {say: "good"}], 1), {n: 1, low: 0, none: 0, left: 0, why: [], bad: false}, "a song our reader refused is that song's own fault, told elsewhere");
+});
+
+test("two sounds side by side: a held end is no second apart; a real other speed is; a short song of Nintendo's driver may be the emulator's 5 % slow", () => {
+  const R32 = 32000, tones = (list, secs) => { const x = new Float32Array(secs * R32); for (const [t, d, hz, a = 0.2] of list) for (let i = 0; i < d * R32; i++) { const k = Math.round(t * R32) + i; if (k < x.length) x[k] += a * Math.sin(2 * Math.PI * hz * i / R32) * Math.min(1, i / 200, (d * R32 - i) / 200); } return picture(x, x, R32); };
+  const tune = by => Array.from({length: 16}, (_, i) => [i * 0.5 * by, 0.4 * by, 220 * 2 ** ((i * 7 % 12) / 12)]);
+  const roll = [...tune(1), ...Array.from({length: 40}, (_, i) => [8 + i * 0.1, 0.08, 330])];
+  const same = compare(tones(roll, 14), tones(roll, 14));
+  assert.ok(Math.abs(same.drift) <= 10 && same.like > 0.99, JSON.stringify(same));
+  const a = tones(tune(1), 9), b = tones(tune(1.0475), 10), full = c => ({lost: [], parts: 1, other: 0, ...c});
+  assert.match(verdict(full(bestCompare(a, b, false))), /runs apart|not the same/);
+  const ead = bestCompare(a, b, true); assert.ok(ead.slow >= 4 && ead.slow <= 5.5, JSON.stringify(ead));
 });

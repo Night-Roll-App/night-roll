@@ -16,6 +16,7 @@ import { TICKS_PER_BEAT } from "./constants.mjs";
 import { expandBook, decodeSample } from "./vadpcm.mjs";
 import { channelGroups } from "./notes.mjs";
 import { tickSeconds } from "./seq-libultra.mjs";
+import { outputRateOf } from "./capture.mjs"; // call-time only (capture.mjs imports this file); an older copy of it has it too
 import { renderPrepared } from "./render.mjs"; // its whole-buffer driver (render.mjs imports prepareRare back: call-time only)
 
 // ---- DEFLATE (RFC 1951), raw stream, no zlib header --------------------------
@@ -343,12 +344,12 @@ export function attachHeldControls(notes, ctlByCh, bendRangeOf = () => 200) {
   }
 }
 
-export function cseqNotes(cs, {maxSeconds = 600, bendRangeOf = () => 200} = {}) {
+export function cseqNotes(cs, {maxSeconds = 600, bendRangeOf = () => 200, tickUs = null, instCount = 128, startOf = () => null} = {}) { // tickUs: pinnedTick; instCount, startOf: the song's bank's
   const scale = TICKS_PER_BEAT / cs.division;
   const T = t => Math.round(t * scale);
   const notes = [], tempoMap = new Map(), warnings = [];
   const chan = [];
-  for (let c = 0; c < 16; c++) chan.push({program: null, vol: 127, pan: 64, rev: 0, bend: 0});
+  for (let c = 0; c < 16; c++) chan.push({program: startOf(c), set: 0, vol: 127, pan: 64, rev: 0, bend: 0});
   const loops = new Map(), bendsByCh = new Map(), volsByCh = new Map(), ctlByCh = new Map(); // ctlByCh: cc10/cc91 for the held-note timelines
   let endTick = 0, offs = 0, poly = 0, pressure = 0;
   const tracks = unrollTracks(cs);
@@ -358,10 +359,11 @@ export function cseqNotes(cs, {maxSeconds = 600, bendRangeOf = () => 200} = {}) 
   for (const e of all) {
     const C = e.ch != null ? chan[e.ch] : null;
     switch (e.type) {
-      case "tempo": if (e.us > 0) tempoMap.set(T(e.tick), 6e7 / e.us); break;
-      case "program": C.program = e.program; break;
+      case "tempo": if (e.us > 0 && !tickUs) tempoMap.set(T(e.tick), 6e7 / e.us); break;
+      case "program": C.program = e.program + (C.set * 128 + e.program < instCount ? C.set * 128 : 0); break;
       case "control":
-        if (e.controller === 7) { C.vol = e.value; (volsByCh.get(e.ch) || volsByCh.set(e.ch, []).get(e.ch)).push({tick: T(e.tick), value: e.value}); }
+        if (e.controller === 32) C.set = e.value; // bank select: a bank of more than 128 instruments keeps the rest there (Jet Force Gemini, 159)
+        else if (e.controller === 7) { C.vol = e.value; (volsByCh.get(e.ch) || volsByCh.set(e.ch, []).get(e.ch)).push({tick: T(e.tick), value: e.value}); }
         else if (e.controller === 10) { C.pan = e.value; (ctlByCh.get(e.ch) || ctlByCh.set(e.ch, []).get(e.ch)).push({tick: T(e.tick), pan: e.value}); }
         else if (e.controller === 91) { C.rev = e.value; (ctlByCh.get(e.ch) || ctlByCh.set(e.ch, []).get(e.ch)).push({tick: T(e.tick), rev: e.value}); }
         break;
@@ -396,6 +398,7 @@ export function cseqNotes(cs, {maxSeconds = 600, bendRangeOf = () => 200} = {}) 
   const gained = attachGains(notes, volsByCh);
   if (gained) warnings.push(gained + " notes change volume while held (cc7; the render follows)");
   attachHeldControls(notes, ctlByCh, bendRangeOf);
+  if (tickUs) tempoMap.set(0, 6e7 / (tickUs * cs.division));
   const tempos = [...tempoMap].map(([tick, bpm]) => ({tick, bpm: Math.round(bpm * 100) / 100})).sort((a, b) => a.tick - b.tick);
   if (!tempos.length || tempos[0].tick !== 0) tempos.unshift({tick: 0, bpm: 120});
   if (offs) warnings.push(offs + " note-off events (unused by this player, ignored)");
@@ -655,6 +658,134 @@ export function findSeqPlayers(ram) {
   return out;
 }
 
+// ---- RNC-packed songs behind a list of numbers (Turok) ------------------------
+// RNC ProPack, method 1: "RNC" 1, u32 unpacked, u32 packed, two u16 CRCs, a slack byte, a chunk count; then a stream of
+// bits (least first, in little-endian 16-bit words) with the literals between them as plain bytes. A chunk: three
+// Huffman tables (literal runs, distances, lengths), a 16-bit count of steps; a step copies a run, then a match.
+export const isRnc1 = (b, at = 0) => b.length >= at + 18 && b[at] === 0x52 && b[at + 1] === 0x4E && b[at + 2] === 0x43 && b[at + 3] === 1;
+const crc16 = b => { let c = 0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? c >> 1 ^ 0xA001 : c >> 1; } return c; };
+// are the packed bytes what the packer wrote? (a rip leaves out words that are zero, so a gap need not be a loss)
+export const rncWhole = (b, at = 0) => { const n = ((b[at + 8] << 24) | (b[at + 9] << 16) | (b[at + 10] << 8) | b[at + 11]) >>> 0; return b.length >= at + 18 + n && crc16(b.subarray(at + 18, at + 18 + n)) === (b[at + 14] << 8 | b[at + 15]); };
+export function unpackRnc1(b, at = 0) {
+  const be = o => ((b[at + o] << 24) | (b[at + o + 1] << 16) | (b[at + o + 2] << 8) | b[at + o + 3]) >>> 0, size = be(4), end = at + 18 + be(8), out = new Uint8Array(size);
+  if (!isRnc1(b, at) || end > b.length || size > 0x1000000) throw new Error("RNC: not a whole method-1 block");
+  const word = p => (p < end ? b[p] : 0) | (p + 1 < end ? b[p + 1] << 8 : 0);
+  let p = at + 18, buf = word(p), have = 16, n = 0; // the word at p is in the buffer, unused: literals begin at p
+  const skip = k => { buf = Math.floor(buf / 2 ** k); have -= k; if (have < 16) { p += 2; buf += word(p) * 2 ** have; have += 16; } };
+  const bits = k => { const v = buf % 2 ** k; skip(k); return v; };
+  const table = () => {
+    const lens = Array.from({length: bits(5)}, () => bits(4)), codes = [];
+    let code = 0;
+    for (let l = 1; l <= 15; l++, code *= 2) lens.forEach((x, i) => { if (x === l) { let m = 0; for (let k = 0; k < l; k++) if (code >> k & 1) m |= 1 << (l - 1 - k); codes.push({l, m, i}); code++; } });
+    return codes;
+  };
+  const read = t => { for (const c of t) if (buf % 2 ** c.l === c.m) { skip(c.l); return c.i < 2 ? c.i : (1 << c.i - 1) + bits(c.i - 1); } throw new Error("RNC: code not in the table"); };
+  skip(2);
+  while (n < size) {
+    if (p >= end + 2) throw new Error("RNC: stream ends inside a chunk");
+    const runs = table(), dists = table(), lens = table();
+    for (let left = bits(16); ;) {
+      const run = read(runs);
+      if (n + run > size) throw new Error("RNC: longer than it says");
+      if (run) { out.set(b.subarray(p, p + run), n); n += run; p += run; have -= 16; buf = buf % 2 ** have + word(p) * 2 ** have; have += 16; }
+      if (--left <= 0) break;
+      const d = read(dists) + 1, l = read(lens) + 2;
+      if (d > n || n + l > size) throw new Error("RNC: match outside the output");
+      for (let k = 0; k < l; k++, n++) out[n] = out[n - d];
+    }
+  }
+  return out;
+}
+// The songs of a game that keeps them as numbered files: in RAM a directory {u32 count, u32 offset[count]} whose
+// descriptor is {its address, …, the files' place in the ROM}, and beside it the list of the files' numbers {u32 4 (bytes
+// an entry), u32 count, u32 number[count]}, ascending, the player looks a song's number up in. Taken only when every
+// file the rip kept is an RNC block. entries[k] is the k-th file, numbers[k] its number.
+// → {kind: "files", at, count, entries, numbers} or null
+export function findNumberedSongs(ram, rom) {
+  const g = a => ram.has(a, 4) ? ram.u32(a) : 0;
+  for (const r of ram.runs()) for (let q = (r.offset + 3) & ~3; q + 12 <= r.offset + r.length; q += 4) {
+    const v = ram.u32(q), base = ram.u32(q + 8), at = v & 0x1FFFFFFF;
+    if (!kseg0(v) || base < 0x1000 || base > 0x4000000 || base % 4 || !ram.has(at, 4)) continue;
+    const count = ram.u32(at);
+    if (count < 2 || count > 1024 || ram.coverage(at + 4, 4 * count) < 1) continue;
+    const off = Array.from({length: count}, (_, i) => ram.u32(at + 4 + 4 * i));
+    if (off.some((x, i) => x > 0x1000000 || (i && x <= off[i - 1]))) continue;
+    const entries = [];
+    let packed = 0, other = 0;
+    off.forEach((x, i) => {
+      if (rom.coverage(base + x, 4) < 1) return;
+      const h = rom.read(base + x, 18);
+      if (!isRnc1(h)) { other++; return; }
+      packed++;
+      const len = ((h[8] << 24 | h[9] << 16 | h[10] << 8 | h[11]) >>> 0) + 18;
+      entries[i] = {rom: base + x, size: (h[4] << 24 | h[5] << 16 | h[6] << 8 | h[7]) >>> 0, packed: len, coverage: rom.coverage(base + x, len), magic: false};
+    });
+    if (packed < 2 || other) continue;
+    for (const l of ram.runs()) for (let p = (l.offset + 3) & ~3; p + 8 <= l.offset + l.length; p += 4) {
+      if (ram.u32(p) !== 4 || ram.u32(p + 4) !== count) continue;
+      const numbers = Array.from({length: count}, (_, i) => g(p + 8 + 4 * i));
+      if (numbers.every((x, i) => !i || x > numbers[i - 1])) return {kind: "files", at, count, entries, numbers, trimmed: true};
+    }
+  }
+  return null;
+}
+
+// The tracks of `song` its player still has to play. A rip keeps the song's bytes one over another: a short song lies
+// over the library's long one, and the walk (parseCSeq) goes on into what is left of that one. The player's ALCSeq says
+// which tracks are its own (libaudio.h: +0x00 base, +0x04 u32 validTracks, +0x0c u32 lastTicks, +0x18 u8* curLoc[16]):
+// a track no valid slot stands in, although the song has not come to its end, is the other song's. Where a word is not
+// in the rip, or the player is at another song, nothing is dropped.
+export function ownTracks(ram, player, song) {
+  const g = a => ram.has(a, 4) ? ram.u32(a) : null, q = player && player.song === song.addr ? g(player.at + 0x18) : null;
+  if (!kseg0(q)) return song;
+  const at = q & 0x1FFFFFFF, valid = g(at + 4), ticks = g(at + 0x0c), locs = [];
+  if (!valid || valid > 0xFFFF || ticks == null) return song;
+  for (let i = 0; i < CSEQ_TRACKS; i++) if (valid & (1 << i)) { const p = g(at + 0x18 + 4 * i); if (!kseg0(p)) return song; locs.push((p & 0x1FFFFFFF) - song.addr); }
+  const tracks = song.cs.tracks.map(t => t && t.end.tick > ticks && !locs.some(p => p >= t.offset && p < t.next) ? null : t);
+  const kept = tracks.filter(t => t), left = song.cs.tracks.filter(t => t).length - kept.length;
+  if (!left || kept.length < locs.length) return song;
+  const size = Math.max(...kept.map(t => t.next));
+  return {...song, size, bytes: song.bytes.subarray(0, size), present: song.present.subarray(0, size), left, cs: {...song.cs, tracks}};
+}
+
+// The microseconds a tick lasts, when the rip pins it: every tempo of the song goes through one function of the SDK's
+// player (__setUsptFromTempo, cseqplayer.c: `seqp->uspt = (s32)(tempo * seq->qnpt)`), and Diddy Kong Racing's fast
+// last laps are a rip that puts `addiu tN, zero, <µs>` where the product is read. Found by the code around the word the
+// mini sets: the float product turned to an integer just before it, the store into the player's uspt (+0x24) of the
+// same register just after. → µs a tick, or null
+export function pinnedTick(set, ram) {
+  const g = a => ram.has(a, 4) ? ram.u32(a) : null;
+  for (const w of miniOverrideWords(set)) {
+    const v = w.value, rt = (v >>> 16) & 31, us = v & 0xFFFF;
+    if ((v >>> 26 !== 9 && v >>> 26 !== 13) || ((v >>> 21) & 31) || !us || us > 0x7FFF) continue; // addiu / ori rt, zero, imm
+    let product = false, stored = false;
+    for (let k = 1; k <= 10; k++) { const b = g(w.addr - 4 * k); if (b != null && (b & 0xFFFF003F) >>> 0 === 0x46000024 ) product = true; } // cvt.w.s fd, fs
+    for (let k = 1; k <= 4; k++) { const a = g(w.addr + 4 * k); if (a != null && a >>> 26 === 43 && ((a >>> 16) & 31) === rt && (a & 0xFFFF) === 0x24) stored = true; } // sw rt, 0x24(…)
+    if (product && stored) return {us, at: w.addr};
+  }
+  return null;
+}
+
+// The channels that sound, when the rip pins them: Banjo-Kazooie's songs hold the music of several places, and the ripper
+// put `addiu tN, zero, <mask>` where the SDK's player reads its channel mask (cseqplayer.c __CSPHandleMIDIMsg:
+// `if (!(seqp->chanMask & (1 << chan)))`). Found by the code after the word the mini sets: li 1, sllv by the channel, and
+// with the same register. → {mask, at} or null
+export function pinnedMask(set, ram) {
+  const g = a => ram.has(a, 4) ? ram.u32(a) : 0;
+  for (const {value: v, addr} of miniOverrideWords(set)) {
+    const rt = (v >>> 16) & 31;
+    if ((v >>> 26 !== 9 && v >>> 26 !== 13) || ((v >>> 21) & 31) || !(v & 0xFFFF)) continue; // addiu / ori rt, zero, imm
+    let one = -1, bit = -1;
+    for (let k = 1; k <= 5; k++) {
+      const w = g(addr + 4 * k), rs = (w >>> 21) & 31, r2 = (w >>> 16) & 31, rd = (w >>> 11) & 31;
+      if ((w & 0xFFE0FFFF) >>> 0 === 0x24000001) one = r2; // li one, 1
+      else if (w >>> 26 === 0 && (w & 0x7FF) === 4 && r2 === one) bit = rd; // sllv bit, one, channel
+      else if (w >>> 26 === 0 && (w & 0x7FF) === 0x24 && bit >= 0 && ((rs === bit && r2 === rt) || (rs === rt && r2 === bit))) return {mask: v & 0xFFFF, at: addr}; // and
+    }
+  }
+  return null;
+}
+
 // A tag's "m:ss(.f)" or seconds, as seconds (null when absent)
 export function tagSeconds(v) {
   if (v == null || v === "") return null;
@@ -685,8 +816,8 @@ export function miniRamSequence(set, ram) {
   };
   const playing = [], queued = [];
   for (const p of players) {
-    if (p.state === 1 && byAddr.has(p.song) && !playing.some(c => c.song === byAddr.get(p.song))) playing.push({song: byAddr.get(p.song), player: p});
-    for (const a of p.queued) if (byAddr.has(a) && !queued.some(c => c.song === byAddr.get(a))) queued.push({song: byAddr.get(a), player: p});
+    if (p.state === 1 && byAddr.has(p.song) && !playing.some(c => c.song.addr === p.song)) playing.push({song: ownTracks(ram, p, byAddr.get(p.song)), player: p});
+    for (const a of p.queued) if (byAddr.has(a) && !queued.some(c => c.song.addr === a)) queued.push({song: ownTracks(ram, p, byAddr.get(a)), player: p});
   }
   for (const [list, how] of [[playing, "playing"], [queued, "queued"]]) {
     const pick = list.length ? nearestTag(list) : null;
@@ -730,8 +861,11 @@ function argA0(set) { const b = set.state.read(0x50 + 8 * 4, 4); return (b[0] | 
 // The channels a sequence player's chanMask silences, of those the song plays (bit k = MIDI
 // channel k: lazyusf2 with one Tag Barrel's state and another's mask renders the other).
 // None when the mask is unknown, full, or would silence everything.
+// 0x00FF is no mask: it is what alCSPNew leaves there (libaudio cseqplayer.c, `chanMask = 0xff`), and the SDK's player
+// never looks at it again — channels 8..15 sound (traced for Mario Party, and Space Station Silicon Valley, whose
+// drums sit on channel 9 or 10 of every song, agrees with the game's own sound only with them in).
 export function maskedChannels(player, channels) {
-  if (!player || player.mask == null || player.mask === 0xFFFF) return [];
+  if (!player || player.mask == null || player.mask === 0xFFFF || player.mask === 0xFF) return [];
   const off = channels.filter(c => !(player.mask & (1 << c)));
   return off.length < channels.length ? off : [];
 }
@@ -867,6 +1001,17 @@ export function pickBank(banks, programs) {
 const ptr = (ram, p) => { if (ram.coverage(p, 4) < 1) return null; const v = ram.u32(p); return (v >>> 24) === 0x80 ? v & 0x1FFFFFFF : null; };
 const u8or = (ram, p, d) => ram.coverage(p, 1) === 1 ? ram.u8(p) : d;
 
+// The resampler plays a sample at most this much faster than it was made (libaudio resample.c, MAX_RATIO): a key more
+// than an octave above its sample's own sounds as that octave, whatever the sequence writes.
+export const MAX_RATIO = 1.99996;
+// The rate a sample with ratio 1 plays at: the game's own output rate. libaudio's synthesizer never reads the bank's
+// sampleRate; it says at what rate the bank was made, and a game may mix at another one (Space Station Silicon Valley:
+// a 44100 bank mixed at 32006, so every note came out 5.5 semitones sharp and every sample too short). A rate within
+// 1 % of the bank's is the same one (the DAC's rounding).
+export function voiceRate(set, bankRate) {
+  const out = set && set.state ? outputRateOf(set) : null;
+  return out && Math.abs(out / bankRate - 1) > 0.01 ? out : bankRate;
+}
 export function readRareBank(ram, rom, bankAt) {
   // lenient readers: a word the game never read is absent from the rip and reads as 0 (each record carries `present`)
   const u8 = p => ram.read(p, 1)[0], u16 = p => { const x = ram.read(p, 2); return (x[0] << 8) | x[1]; }, u32 = p => { const x = ram.read(p, 4); return ((x[0] << 24) | (x[1] << 16) | (x[2] << 8) | x[3]) >>> 0; };
@@ -917,10 +1062,12 @@ export function readRareBank(ram, rom, bankAt) {
     return sounds.get(p);
   };
   const instruments = [];
-  for (let i = 0; i < instCount; i++) {
-    const p = ptr(ram, bankAt + 12 + i * 4);
+  // the bank's percussion instrument (+8) comes after the others, under the number instCount: no program names it
+  const drumsAt = ptr(ram, bankAt + 8);
+  for (let i = 0; i < instCount + (drumsAt ? 1 : 0); i++) {
+    const p = i < instCount ? ptr(ram, bankAt + 12 + i * 4) : drumsAt;
     if (!p) { instruments.push(null); continue; }
-    const next = i + 1 < instCount ? ptr(ram, bankAt + 16 + i * 4) : bankAt;
+    const next = i + 1 < instCount ? ptr(ram, bankAt + 16 + i * 4) : i < instCount ? bankAt : null;
     // soundCount from the field when the rip has it, else from the struct's extent (the next instrument follows it)
     const fieldPresent = ram.coverage(p + 14, 2) === 1;
     const soundCount = fieldPresent ? u16(p + 14) : next && next > p + 16 ? (next - p - 16) >> 2 : 0;
@@ -932,6 +1079,9 @@ export function readRareBank(ram, rom, bankAt) {
   }
   return {
     at: bankAt, instCount, sampleRate, instruments,
+    // what a channel plays before any program change (libaudio cseqplayer.c __initFromBank): channel 9 the percussion
+    // instrument, where the bank has one, the others the bank's first instrument
+    startOf(ch) { if (ch === 9 && drumsAt) return instCount; const i = instruments.findIndex(x => x); return i >= 0 && i < instCount ? i : null; },
     flags: u8or(ram, bankAt + 2, 0),
     instrument(i) { return i != null && i >= 0 && i < instruments.length ? instruments[i] : null; },
     // the SDK's lookup: the first sound whose key map holds the key and velocity
@@ -1074,7 +1224,7 @@ export function attachVoiceShapes(notes, bank, tempos) {
     if (!looping && !louds.has(w.at)) { const p = bank.pcm(w); louds.set(w.at, p && !p.looping ? sampleLoudness(p.pcm, bank.sampleRate) : null); }
     const loud = looping ? null : louds.get(w.at);
     const km = s.keymap || {keyBase: 60, detune: 0};
-    const ratio = Math.pow(2, ((n.key - km.keyBase) * 100 + (km.detune || 0)) / 1200);
+    const ratio = Math.min(MAX_RATIO, Math.pow(2, ((n.key - km.keyBase) * 100 + (km.detune || 0)) / 1200));
     const key = w.at + ":" + (s.envelope ? s.envelope.at : "-") + ":" + ratio;
     if (!shapes.has(key)) shapes.set(key, voiceShape(s.envelope, loud, ratio));
     const d = shapes.get(key);
@@ -1098,18 +1248,22 @@ export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
   const {ram} = rdramOf(set.state);
   let id = null, e = null, cs = null, present = null, seqInfo = null, table = null;
   let own = null;
-  table = findMusicTable(ram, set.rom) || findAssetSongTable(ram, set.rom) || findSeqFileInRam(ram, set.rom) || findSongRows(ram);
+  table = findMusicTable(ram, set.rom) || findAssetSongTable(ram, set.rom) || findSeqFileInRam(ram, set.rom) || findSongRows(ram) || findNumberedSongs(ram, set.rom);
+  // a number the list does not hold: the game finds no file and goes on with the song it has
+  const listed = table && table.kind === "files" ? table.numbers.indexOf(argA0(set)) : -1;
+  if (table && table.kind === "files" && listed < 0) table = null, own = miniRamSequence(set, ram);
   const rows = table && table.kind === "rows" ? table : null;
   if (rows) for (const x of rows.entries) if (x) { x.coverage = set.rom.coverage(x.rom, x.size); x.magic = false; }
   if (!table) {
-    own = miniRamSequence(set, ram); // no table: the song the game had unpacked into RAM (Donkey Kong 64)
+    const kept = own; // the song in memory is right as it is
+    own = own || miniRamSequence(set, ram); // no table: the song the game had unpacked into RAM (Donkey Kong 64)
     if (!own) throw new Error("no Rare music table and no unpacked song in this rip's memory — a driver Night Roll cannot read yet");
-    if (own.written === 0 && picksByNumber(set) && sameAsLibrary(set, own)) throw new Error("this game picks its songs in a way the app cannot read yet, so this song was left out");
+    if (!kept && own.written === 0 && picksByNumber(set) && sameAsLibrary(set, own)) throw new Error("this game picks its songs in a way the app cannot read yet, so this song was left out");
     cs = own.cs; present = own.present;
     const got = own.present.reduce((n, x) => n + x, 0);
     seqInfo = {id: null, rom: null, ram: own.addr, size: own.size, unpacked: own.size, coverage: got / own.size};
   } else {
-    id = rows ? argA0(set) : miniRareTrack(set, table, game && game.seqId);
+    id = rows ? argA0(set) : table.kind === "files" ? listed : miniRareTrack(set, table, game && game.seqId);
     if (id == null) throw new Error("this mini does not say which of the game's " + table.count + " songs it plays");
     e = table.entries[id];
     if (!e) throw new Error(id < table.count ? "song " + id + " of the game's " + table.count + " is not in this rip (its ROM pages were never read: the mini may play sound effects only)" : "song " + id + " is past the game's table (" + table.count + " songs)");
@@ -1127,8 +1281,8 @@ export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
     for (let i = 0; i < packedLen; i++) present[i] = img.coverage(at + i, 1) ? 1 : 0;
     // a packed song needs every byte (DEFLATE); a plain one plays what the rip kept (bytes the
     // game never read while the rip ran: a tail past the loop, a branch not taken)
-    if (e.packed != null && e.coverage < 1 && is1172(packed)) throw new Error("song " + id + ": only " + Math.floor(e.coverage * 100) + "% of its bytes are in the rip");
-    const bytes = is1172(packed) ? decompress1172(packed, e.packed != null && e.size !== e.packed ? e.size : 0) : packed; // an S1 file's songs may be plain
+    if (e.packed != null && e.coverage < 1 && (is1172(packed) || (isRnc1(packed) && !rncWhole(packed)))) throw new Error("song " + id + ": only " + Math.floor(e.coverage * 100) + "% of its bytes are in the rip");
+    const bytes = is1172(packed) ? decompress1172(packed, e.packed != null && e.size !== e.packed ? e.size : 0) : isRnc1(packed) ? unpackRnc1(packed) : packed; // an S1 file's songs may be plain
     try { cs = parseCSeq(bytes); } catch (err) { if (e.coverage < 1) throw new Error("song " + id + ": only " + Math.floor(e.coverage * 100) + "% of its bytes are in the rip, and what is there does not read (" + err.message + ")"); throw err; }
     seqInfo = {id, rom: inRam ? null : e.rom, ...(inRam ? {ram: held} : {}), size: e.packed != null ? e.packed : packedLen, unpacked: e.size, coverage: e.coverage};
   }
@@ -1139,10 +1293,12 @@ export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
   if (rows && (!rowBank || e.bankSet !== rows.bankSet)) throw new Error("this song's instruments (bank " + e.bank + ") are not in the file");
   const bankIndex = rowBank ? banks.findIndex(b => b.at === rowBank.at) : pickBank(banks, programs);
   const bank = bankIndex >= 0 ? readRareBank(ram, set.rom, banks[bankIndex].at) : null;
-  const res = cseqNotes(cs, {maxSeconds, bendRangeOf: p => { const i = bank && bank.instrument(p); return i ? i.bendRange : 200; }});
+  if (bank) bank.sampleRate = voiceRate(set, bank.sampleRate);
+  const pinned = pinnedTick(set, ram), only = pinnedMask(set, ram);
+  const res = cseqNotes(cs, {maxSeconds, tickUs: pinned && pinned.us, instCount: bank ? bank.instCount : 128, startOf: c => bank ? bank.startOf(c) : null, bendRangeOf: p => { const i = bank && bank.instrument(p); return i ? i.bendRange : 200; }});
   if (e && e.coverage < 1 && !is1172(set.rom.read(e.rom, 2))) res.warnings.push(Math.round((1 - e.coverage) * e.packed) + " of the song's " + e.packed + " bytes are not in the rip (the game never read them while it was ripped); the roll plays what is there");
   if (table) { // a word the mini sets beside its song number (Banjo-Kazooie's Normal/Aquatic, Diddy Kong Racing's per-racer Player Select)
-    const rest = miniOverrideWords(set).filter(w => w.value !== id && decodeLiA1(w.value) !== id);
+    const rest = miniOverrideWords(set).filter(w => !(pinned && w.addr === pinned.at) && !(only && w.addr === only.at) && w.value !== id && decodeLiA1(w.value) !== id);
     if (rest.length && rest.length <= 4) res.warnings.push("this mini also sets " + rest.length + " memory word" + (rest.length > 1 ? "s" : "") + " the roll does not use (" + rest.map(w => "0x" + w.addr.toString(16) + " = 0x" + w.value.toString(16)).join(", ") + "): the roll plays every track of the song");
   }
   if (own && own.how === "first" && own.of > 1) res.warnings.push("CHECK BY EAR: no sequence player in the rip's memory plays or queues any of its " + own.of + " songs, and this mini writes none of them; the roll is the first (0x" + own.addr.toString(16) + "), the library's own — a mini of sound effects looks the same");
@@ -1155,23 +1311,24 @@ export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
   }
   res.sequenceId = id; res.variation = 0; res.reverb = null; res.ducked = [];
   if (rows) res.songVolume = e.volume / 127; // the row's player volume (alSeqpSetVol): the render's level
-  if (rows || (table && table.trimmed)) {
-    res.readRev = 1; // before reader revision 1 these sets were read as the one song left in memory: read-again.js impReaderBackfill reads them again
-  }
+  // read-again.js impReaderBackfill reads a song again that an older reader left with a lower number. 1: a song table was
+  // read as the one song left in memory; 2: the volume law, the effect, the output rate, the drums and more (#3837)
+  res.readRev = 2;
   // the player's channel mask: the channels it silences leave the capture (DK64's Tag Barrels, one per Kong;
   // DKR's per-racer Player Select). A song from the table: only when one player in the rip carries a mask.
   let player = own ? own.player : null;
   if (rows) player = null; // Mario Party's players hold the SDK's start value 0x00FF and channels 8..15 sound (its own note-ons, traced in lazyusf2)
   else if (table) { const masked = findSeqPlayers(ram).filter(p => p.mask != null && p.mask !== 0xFFFF && p.mask !== 0); player = masked.length === 1 ? masked[0] : null; }
-  const muted = maskedChannels(player, res.channels);
+  if (only) player = only;
+  const muted = only ? res.channels.filter(c => !(only.mask & (1 << c))) : maskedChannels(player, res.channels);
   if (muted.length) {
     res.ducked = muted;
     res.notes = res.notes.filter(n => !muted.includes(n.ch));
     res.channels = res.channels.filter(c => !muted.includes(c));
     res.warnings.push("channels " + muted.join(",") + " muted by the sequence player's channel mask (0x" + player.mask.toString(16) + ")");
   }
-  if (bank) { // programs that are kits in this bank: their notes are slots
-    const kits = new Set(bank.instruments.filter(isKitInstrument).map(i => i.index));
+  if (bank) { // programs that are kits in this bank, and its percussion instrument: their notes are slots
+    const kits = new Set(bank.instruments.filter(i => i && (i.index === bank.instCount || isKitInstrument(i))).map(i => i.index));
     if (kits.size) {
       for (const n of res.notes) if (kits.has(n.inst)) { n.drum = true; delete n.slide; }
       res.kits = [...kits].sort((a, b) => a - b);
@@ -1190,9 +1347,10 @@ export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
 // ---- the render --------------------------------------------------------------
 // The SDK synthesizer's voice as the sequence player drives it (libaudio
 // seqp/cseqp + syn): pitch = 2^(((key − keyBase)·100 + detune + bend·bendRange)/1200)
-// at the bank's sampleRate (the game's output rate: ratio 1 plays a
-// sample at that rate); volume = velocity/127 × sampleVolume/127 ×
-// channel volume/127 × envelope, the envelope being alSynSetVol ramps:
+// at the rate the game's output runs at (voiceRate: ratio 1 plays a
+// sample at that rate); volume = (velocity/127 × sampleVolume/127 ×
+// channel volume/127 × envelope), squared where the game does
+// (volumeSquared), the envelope being alSynSetVol ramps:
 // to attackVolume over attackTime, to decayVolume over decayTime (−1 =
 // hold), to silence over releaseTime at the note's end. The envelope
 // mixer moves volume by a per-8-sample multiplier, so each ramp is
@@ -1201,6 +1359,33 @@ export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
 // against the lazyusf2 renders, not proven. Dry: cc91 is kept as a fact
 // on each note, no reverb is rendered. Mono per track, pan ignored.
 export const ENV_FLOOR = 1 / 32767;
+// Does the game's synthesizer play the square of the volume its player hands it? The SDK's does (env.c, at a voice's start
+// and at each new volume: volume·volume >> 15), so a fade and a soft note are twice as far down in dB as the sequence
+// says; Rare's later synthesizers do not. Read from the code itself: a register times itself, its low word, >> 15.
+export function volumeSquared(ram) {
+  for (const r of ram.runs()) for (let p = (r.offset + 3) & ~3; p + 4 <= r.offset + r.length; p += 4) {
+    const w = ram.u32(p), reg = w >>> 21 & 31;
+    if (w >>> 26 || ((w & 0xFFFF) !== 0x18 && (w & 0xFFFF) !== 0x19) || !reg || reg !== (w >>> 16 & 31)) continue; // mult r,r
+    for (let q = p + 4, lo = -1; q < p + 32 && ram.has(q, 4); q += 4) {
+      const v = ram.u32(q);
+      if ((v & 0xFFFF07FF) === 0x12) lo = v >>> 11 & 31; // mflo
+      else if (lo >= 0 && v >>> 21 === 0 && (v & 0x3F) === 3 && (v >>> 16 & 31) === lo && (v >>> 6 & 31) === 15) return true; // sra …, 15
+    }
+  }
+  return false;
+}
+// Does its synthesizer ramp a volume by a constant factor? The older SDK library's _getRate (env.c) takes the n-th root of
+// target ÷ volume by repeated squaring, three `mul.d f,f,f` and more close together; the later one draws a line.
+export function rampsByFactor(ram) {
+  let last = []; // kept over the gaps between runs: a rip leaves out words the game did not read
+  for (const r of ram.runs()) for (let p = (r.offset + 3) & ~3; p + 4 <= r.offset + r.length; p += 4) {
+    const w = ram.u32(p);
+    if ((w & 0xFFE0003F) >>> 0 !== 0x46200002 || (w >>> 16 & 31) !== (w >>> 11 & 31)) continue; // mul.d fd, fs, fs
+    last = last.filter(q => Math.abs(p - q) <= 0x30).concat(p);
+    if (last.length >= 3) return true;
+  }
+  return false;
+}
 export function envelopeGain(env, rate, holdSamples, out) {
   // out: Float32Array to fill (length ≥ holdSamples + release); returns samples written
   const A = Math.max(ENV_FLOOR, (env.attackVolume || 0) / 127), D = Math.max(ENV_FLOOR, (env.decayVolume || 0) / 127);
@@ -1224,6 +1409,22 @@ export function envelopeGain(env, rate, holdSamples, out) {
   // release from wherever the note was
   const r = Math.pow(ENV_FLOOR / level, 1 / tr);
   for (let k = 0; k < tr && i < out.length; k++, i++) { level *= r; out[i] = level; }
+  return i;
+}
+// What the game's synthesizer does with that envelope (#3837): each ramp runs in the volume it mixes with, the square
+// where it squares; a straight line, or by a constant factor where the game has the older SDK code (rampsByFactor). With
+// the factor in the other games a harp of short notes with a 0.1 s attack was silent; with the line in these a finale
+// rang on. envelopeGain stays for the instrument packs (tools/instruments).
+export function mixEnvelope(env, rate, holdSamples, out, squared, factor = false) {
+  const law = v => { const x = Math.max(0, v || 0) / 127; return squared ? x * x : x; }, A = law(env.attackVolume), D = law(env.decayVolume);
+  const len = us => Math.max(0, Math.round((us || 0) / 1e6 * rate)), hold = env.decayTime == null || env.decayTime < 0 || env.decayTime === 0x7FFFFFFF;
+  const ta = len(env.attackTime), td = hold ? 0 : len(env.decayTime), end = Math.min(holdSamples, out.length), tr = Math.max(1, len(env.releaseTime));
+  const low = x => Math.max(ENV_FLOOR, x), ramp = (a, b, f) => factor ? low(a) * (low(b) / low(a)) ** f : a + (b - a) * f;
+  const at = i => i < ta ? ramp(0, A, (i + 1) / ta) : hold ? A : i < ta + td ? ramp(A, D, (i + 1 - ta) / td) : D;
+  let i = 0;
+  for (; i < end; i++) out[i] = at(i);
+  const from = i ? out[i - 1] : 0;
+  for (let k = 1; k <= tr && i < out.length; k++, i++) out[i] = ramp(from, 0, k / tr);
   return i;
 }
 
@@ -1288,6 +1489,30 @@ export function findFxParams(ram) {
   return best;
 }
 
+// The effect the game is running, from the synthesizer's own ALFx in RAM (libaudio synthInternals.h: +0x14 base,
+// +0x18 input, +0x1c length, +0x20 ALDelay*, +0x24 u8 section_count; an ALDelay is 40 bytes: s32 input, output; s16
+// ffcoef, fbcoef, gain; f32 rsinc, rsval; s32 rsdelta; f32 rsgain; ALLowPass* (its first s16 is the coefficient);
+// ALResampler*). A parameter block (findFxParams) is only what a game could choose: the SDK's own CHORUS table lies in
+// the memory of games that run something else. Bus 0, the one the sequence players' voices send to, is allocated first,
+// so it is the lowest. Same shape as findFxParams' answer, or null.
+export function findRunningFx(ram) {
+  const g = p => ram.has(p, 4) ? ram.u32(p) : 0, s16 = p => { const b = ram.read(p, 2); return ((b[0] << 8) | b[1]) << 16 >> 16; };
+  for (const r of ram.runs()) for (let p = (r.offset + 3) & ~3; p + 16 <= r.offset + r.length; p += 4) {
+    const base = ram.u32(p); if (!kseg0(base)) continue;
+    const input = ram.u32(p + 4), length = ram.u32(p + 8), list = ram.u32(p + 12);
+    if (!kseg0(input) || !kseg0(list) || length < 64 || length > 0x40000 || length % 8 || input < base || input > base + 2 * length || !ram.has(p + 16, 1)) continue;
+    const sections = ram.u8(p + 16), delays = [];
+    if (sections < 1 || sections > 16) continue;
+    for (let i = 0; i < sections; i++) {
+      const q = (list & 0x1FFFFFFF) + 40 * i, lp = g(q + 32), rs = g(q + 36), d = {input: g(q), output: g(q + 4), ffcoef: s16(q + 8), fbcoef: s16(q + 10), gain: s16(q + 12)};
+      if (d.input >= length || d.output > length || d.output <= d.input || (lp && !kseg0(lp)) || (rs && !kseg0(rs)) || (!d.ffcoef && !d.fbcoef && !d.gain)) break;
+      delays.push({...d, lpfilter: lp ? s16(lp & 0x1FFFFFFF) : 0, chorusRate: 0, chorusDepth: 0, moving: !!rs});
+    }
+    if (delays.length === sections && delays.some(d => d.gain)) return {at: p, sections, length, delays, running: true};
+  }
+  return null;
+}
+
 // libaudio's SMALLROOM table as remembered (100 ms line, an all-pass, a
 // gained all-pass, a filtered comb), only for a rip without a block of its own
 export const SMALLROOM_FX = rate => ({at: null, sections: 3, length: Math.round(0.1 * rate) & ~15, delays: [
@@ -1295,13 +1520,18 @@ export const SMALLROOM_FX = rate => ({at: null, sections: 3, length: Math.round(
   {input: Math.round(0.035 * rate), output: Math.round(0.073 * rate), fbcoef: 3276, ffcoef: -3276, gain: 0x3FFF, chorusRate: 0, chorusDepth: 0, lpfilter: 0},
   {input: 0, output: Math.round(0.06 * rate), fbcoef: 5000, ffcoef: 0, gain: 0, chorusRate: 0, chorusDepth: 0, lpfilter: 0x5000}]});
 
+// One section of the SDK's reverb (libaudio reverb.c alFxPull), a sample at a time: x is what lies at the section's
+// input tap, y at its output tap; y += ff·x, then x += fb·y goes back to the input tap (also at the head: a section from
+// 0 feeds everything after it), the low-pass (_init_lpfilter: a one-pole whose pole is lpfilter/0x8000, gain 1 at 0 Hz)
+// runs over y, y goes back to the output tap, and gain·y to the output. A section with a moving tap (chorus) does not
+// write its output tap; the movement itself is a few cents and is not modelled.
 export class SdkFx {
   constructor(params, rate, fxRate) {
     const k = rate / fxRate; // the block's samples are at the game's output rate; scale the taps to the render's
-    this.length = Math.max(16, Math.round(params.length * k));
+    this.length = Math.max(16, Math.round(params.length * k)) + 1; // + 1: a tap at the line's full length is the oldest sample, not the head
     this.line = new Float32Array(this.length);
     this.head = 0;
-    this.sections = params.delays.map(d => ({input: Math.round(d.input * k), output: Math.round(d.output * k), fb: d.fbcoef / 32768, ff: d.ffcoef / 32768, gain: d.gain / 32768, lp: d.lpfilter ? d.lpfilter / 32768 : 0, lpState: 0}));
+    this.sections = params.delays.map(d => ({input: Math.round(d.input * k), output: Math.round(d.output * k), fb: d.fbcoef / 32768, ff: d.ffcoef / 32768, gain: d.gain / 32768, lp: d.lpfilter ? Math.pow(d.lpfilter / 32768, 1 / k) : 0, moving: !!(d.moving || d.chorusRate), lpState: 0}));
   }
   // one input sample in, the effect's output sample out
   step(x) {
@@ -1309,12 +1539,12 @@ export class SdkFx {
     line[head] = x;
     let out = 0;
     for (const d of this.sections) {
-      const pi = (head + d.input) % L, po = (head + d.output) % L;
-      let a = line[pi], y = line[po];
-      if (d.fb) { a += d.fb * y; line[pi] = a; }
-      if (d.ff) y += d.ff * a;
-      if (d.lp) { d.lpState += d.lp * (y - d.lpState); y = d.lpState; }
-      if (d.ff || d.lp) line[po] = y;
+      let pi = head + d.input, po = head + d.output; if (pi >= L) pi -= L; if (po >= L) po -= L;
+      let y = line[po];
+      if (d.ff) y += d.ff * line[pi];
+      if (d.fb) line[pi] += d.fb * y;
+      if (d.lp) { d.lpState = y += d.lp * (d.lpState - y); }
+      if (!d.moving) line[po] = y;
       if (d.gain) out += d.gain * y;
     }
     this.head = head === 0 ? L - 1 : head - 1;
@@ -1338,7 +1568,8 @@ export function prepareRare(result, opts = {}) {
   if (!list.length) throw new Error("no sound bank in this rip's memory");
   const want = opts.banks && opts.banks.length ? opts.banks[0] : 0;
   const bank = readRareBank(ram, set.rom, (list[want] || list[0]).at);
-  const sampleRate = opts.sampleRate || bank.sampleRate;
+  bank.sampleRate = voiceRate(set, bank.sampleRate);
+  const sampleRate = opts.sampleRate || bank.sampleRate, squared = volumeSquared(ram), factor = rampsByFactor(ram);
   const groups = channelGroups(result, opts.meter || {});
   const {tempos, notes} = result;
   const endTick = Math.max(result.endTick || 0, ...notes.map(n => n.tick + n.dur));
@@ -1349,12 +1580,12 @@ export function prepareRare(result, opts = {}) {
   const warn = w => { if (!warned.has(w)) { warned.add(w); out.warnings.push(w); } };
   let fxParams = null;
   if (reverbOn) {
-    fxParams = opts.fx || findFxParams(ram);
+    fxParams = opts.fx || findRunningFx(ram) || findFxParams(ram);
     if (!fxParams) { fxParams = SMALLROOM_FX(bank.sampleRate); warn("no effect parameter block in this rip's memory: libaudio's SMALLROOM (as remembered) stands in"); }
     out.reverb = {at: fxParams.at, sections: fxParams.sections, length: fxParams.length};
   }
   out.pans = {};
-  const fxGain = Math.SQRT1_2; // the effect's return into each channel
+  const fxGain = stereo ? 1 : Math.SQRT2; // the effect's return: the same into both channels, at full (libaudio mainbus.c)
   const voiceOf = pans => n => {
     const t0 = tickSeconds(tempos, n.tick);
     if (t0 >= seconds) return null;
@@ -1369,24 +1600,28 @@ export function prepareRare(result, opts = {}) {
     const km = snd.keymap || {keyBase: 60, detune: 0};
     const cents = (n.key - km.keyBase) * 100 + km.detune + (n.bend || 0) * inst.bendRange;
     const ratio = Math.pow(2, cents / 1200);
-    const step = ratio * bank.sampleRate / sampleRate;
+    const step = ratio * bank.sampleRate / sampleRate, fastest = MAX_RATIO * bank.sampleRate / sampleRate;
     const base = (Math.max(0, Math.min(127, n.vel)) / 127) * (snd.sampleVolume / 127) * (result.songVolume ?? 1) * (n.gain ? 1 : n.vol != null ? n.vol : 1) * (inst.volume / 127);
     if (base <= 0) return null;
-    const send = reverbOn && n.rev ? Math.min(127, n.rev) / 127 : 0; // alSynSetFXMix: the voice into the effect at cc91/127
     const pan = Math.max(0, Math.min(127, (snd.samplePan != null ? snd.samplePan : PAN_CENTER) + (n.pan != null ? n.pan : PAN_CENTER) - PAN_CENTER));
     const {l: gL, r: gR} = stereo ? panGains(pan) : {l: 1, r: 0};
+    // alSynSetFXMix (libaudio env.c, AL_FILTER_SET_FXAMT): the effect amount is a cross-fade by the equal-power table,
+    // dry = eqpower[mix], wet = eqpower[127 − mix]; at 127 nothing of the voice is left but its reverb. The effect
+    // hears left and right at 0.707 each (reverb.c)
+    const mix = reverbOn && n.rev ? Math.min(127, n.rev) : 0, dry = mix ? Math.cos(mix * Math.PI / 254) : 1;
+    const send = mix ? Math.cos((127 - mix) * Math.PI / 254) * (stereo ? (gL + gR) * Math.SQRT1_2 : 1) : 0, dL = gL * dry, dR = gR * dry;
     pans.set(pan, (pans.get(pan) || 0) + 1);
     const env = snd.envelope || {attackTime: 0, decayTime: -1, releaseTime: 0, attackVolume: 127, decayVolume: 127};
     const i0 = Math.floor(t0 * sampleRate), iOff = Math.floor(tickSeconds(tempos, n.tick + n.dur) * sampleRate);
     const holdSamples = Math.max(1, iOff - i0);
     const envBuf = new Float32Array(holdSamples + Math.round(((env.releaseTime || 0) / 1e6) * sampleRate) + 2);
-    const len = envelopeGain(env, sampleRate, holdSamples, envBuf);
+    const len = mixEnvelope(env, sampleRate, holdSamples, envBuf, squared, factor);
     const pcm = smp.pcm, L = smp.loopEnd, loopStart = smp.loopStart;
     // volume changes under the note (n.gain: the channel volume from t ticks in) step the voice's level
     let gain = null, gi = 0, gNow = 1;
     if (n.gain) gain = n.gain.map(x => ({i: Math.floor(tickSeconds(tempos, n.tick + x.t) * sampleRate), l: x.l}));
     // pitch bends inside the note (n.slide: semitones from the note-on pitch, t ticks in) step the ONE voice — no new attack
-    let slide = null, si = 0, stepNow = step;
+    let slide = null, si = 0, stepNow = Math.min(step, fastest);
     if (n.slide && n.slide.length) {
       slide = [{i: i0, s: 0}];
       for (const sl of n.slide) { const a = Math.floor(tickSeconds(tempos, n.tick + sl.t) * sampleRate); slide.push({i: a, s: slide[slide.length - 1].s}, {i: a + 1, s: sl.to}); }
@@ -1403,14 +1638,14 @@ export function prepareRare(result, opts = {}) {
           while (si + 1 < slide.length && i >= slide[si + 1].i) si++;
           const g = slide[si], nx = slide[si + 1];
           const semis = nx && nx.i > g.i && i < nx.i ? g.s + (nx.s - g.s) * (i - g.i) / (nx.i - g.i) : g.s;
-          stepNow = step * Math.pow(2, semis / 12);
+          stepNow = Math.min(fastest, step * Math.pow(2, semis / 12));
         }
         const p0 = pos | 0, f = pos - p0, a = pcm[p0], b = p0 + 1 < L ? pcm[p0 + 1] : smp.looping ? pcm[loopStart] : 0;
         if (gain) { while (gi + 1 < gain.length && i >= gain[gi + 1].i) gi++; gNow = gain[gi].l; }
-        const v = (a + (b - a) * f) * base * envBuf[k] * gNow;
+        const v = (a + (b - a) * f) * envBuf[k] * (squared ? (base * gNow) ** 2 : base * gNow);
         if (v !== 0 && B) {
           if (!bufL) { bufL = B.l = new Float32Array(B.len); if (stereo) bufR = B.r = new Float32Array(B.len); }
-          bufL[i - off] += v * gL; if (stereo) bufR[i - off] += v * gR;
+          bufL[i - off] += v * dL; if (stereo) bufR[i - off] += v * dR;
           if (send) { if (!wet) wet = B.w = new Float32Array(B.len); wet[i - off] += v * send; }
         }
         pos += stepNow;
@@ -1423,7 +1658,7 @@ export function prepareRare(result, opts = {}) {
     const sdk = new SdkFx(fxParams, sampleRate, bank.sampleRate);
     return {run(from, to, B, off) {
       const wet = B.w, bufL = B.l, bufR = B.r;
-      for (let i = from; i < to; i++) { const y = sdk.step(wet ? wet[i - off] : 0); if (y !== 0) { if (stereo) { bufL[i - off] += y * fxGain; bufR[i - off] += y * fxGain; } else bufL[i - off] += y; } }
+      for (let i = from; i < to; i++) { const y = sdk.step(wet ? wet[i - off] : 0) * fxGain; if (y !== 0) { if (stereo) { bufL[i - off] += y; bufR[i - off] += y; } else bufL[i - off] += y; } }
     }};
   };
   return {sampleRate, seconds, N, stereo, out, startOf: n => Math.floor(tickSeconds(tempos, n.tick) * sampleRate),
