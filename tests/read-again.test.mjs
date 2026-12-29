@@ -16,7 +16,7 @@ async function player(albums, more = "") {
   await app.run(`(async () => {
     await kvOpen();
     chipModules = async kind => ({kind});
-    for (const c of ["usf", "psf"]) IMP_READ_AGAIN[c] = {...IMP_READ_AGAIN[c], ready: undefined, rev: async (M, f) => { const a = __albums[__by[f.bytes[0]]]; return a.tables ? 1 : null; }};
+    for (const c of ["usf", "psf"]) IMP_READ_AGAIN[c] = {...IMP_READ_AGAIN[c], ready: undefined, rev: async (M, f) => { const a = __albums[__by[f.bytes[0]]]; return a.tables ? a.rev || (M.kind === "usf" ? 2 : 1) : null; }};
     globalThis.__by = Object.keys(__albums); globalThis.__slow = 0; globalThis.__bad = new Set();
     capWorkerCapture = async (sess, src, prog, abort) => {
       const dir = __by[src.bytes[0]], i = src.bytes[1]; __log.push(dir + " " + i);
@@ -44,7 +44,7 @@ test("order: albums that are one tune first, then the other N64 albums, then the
   const app = await start({"ps1/aaa": {n: 1, chip: "psf", tables: true}, "n64/bbb": {n: 3, tables: true}, "n64/ccc": {n: 3, same: true, tables: true}, "n64/right": {n: 2}});
   assert.equal(await app.run("impReaderBackfill()"), 7);
   assert.deepEqual(log(app).map(x => x.split(" ")[0]).filter((x, i, a) => x !== a[i - 1]), ["n64/ccc", "n64/bbb", "ps1/aaa"]);
-  assert.equal((await stub(app, "n64/right", 1)).readRev, 1);
+  assert.equal((await stub(app, "n64/right", 1)).readRev, 2);
   assert.equal(app.run(`impReadSay("n64/right")`), "", "nothing is said of an album that was read right");
 });
 
@@ -57,7 +57,7 @@ test("the song he taps is read before it sounds, with its progress in words; the
   await until(Object.assign(() => log(app).length, {app}));
   app.run(`playerQueueStart([1, 2, 3, 4].map(i => ["", "albums/n64/his/song-" + i + ".mid"]), 2)`);
   await until(Object.assign(() => log(app).includes("sounds"), {app}));
-  assert.deepEqual(log(app).slice(0, 5), ["n64/bbb 1", "dropped n64/bbb 1", "n64/his 3", "opened song-3.mid rev 1", "sounds"]);
+  assert.deepEqual(log(app).slice(0, 5), ["n64/bbb 1", "dropped n64/bbb 1", "n64/his 3", "opened song-3.mid rev 2", "sounds"]);
   assert.ok(JSON.parse(app.run("JSON.stringify(__said)")).some(t => t === "Reading this song again with the new version… 0 of 4 songs done."));
   assert.equal(app.run(`impReadSay("n64/his")`), "Reading this game’s songs again with the new version: 1 of 4.");
   app.run("__slow = 0"); await pass;
@@ -85,7 +85,7 @@ test("a song that cannot be read again plays as it was, and nothing says it was 
 
 test("the count is of the whole game, also after a second start; one that could not be read is named then too", async () => {
   const app = await start({"n64/his": {n: 4, tables: true}});
-  app.run(`__slow = 10; for (const i of [1, 2]) { const k = "ff1roll-draft-albums/n64/his/song-" + i + ".mid"; songLS.setItem(k, JSON.stringify({...JSON.parse(songLS.getItem(k)), readRev: 1, ...(i === 1 ? {readBad: 1} : {})})); } globalThis.__p = impReaderBackfill()`);
+  app.run(`__slow = 10; for (const i of [1, 2]) { const k = "ff1roll-draft-albums/n64/his/song-" + i + ".mid"; songLS.setItem(k, JSON.stringify({...JSON.parse(songLS.getItem(k)), readRev: 2, ...(i === 1 ? {readBad: 1} : {})})); } globalThis.__p = impReaderBackfill()`);
   await until(Object.assign(() => app.run(`impReadSay("n64/his")`), {app}));
   assert.match(app.run(`impReadSay("n64/his")`), /: [23] of 4\.$/); await app.run("__p");
   assert.equal(app.run(`impReadSay("n64/his")`), "3 songs were read again. 1 could not be read again and plays as before.");
@@ -96,7 +96,7 @@ test("a second tap while it is read takes the play back; another song tapped mea
   const go = app.run(`S.currentPath = ${S(key("n64/his", 1))}; impReadFirst(S.currentPath)`);
   await new Promise(r => setTimeout(r, 80)); assert.equal(app.run("play.waiting"), true); app.run("playCancel()");
   assert.equal(await go, false); assert.equal(app.run("!!S.readAgain.cover"), true, "the old notes stay off the screen while it is still read"); app.run("__slow = 0"); await app.run("S.readAgain.run");
-  assert.equal((await stub(app, "n64/his", 1)).readRev, 1, "it is read all the same");
+  assert.equal((await stub(app, "n64/his", 1)).readRev, 2, "it is read all the same");
 });
 
 test("the next start goes on where this one stopped; an import holds it up and the tick starts it again", async () => {
@@ -136,4 +136,13 @@ test("a part that comes with its place, left and right, is not moved there twice
   const app = await createApp({edition: "player"});
   app.run(`S.songKey = chip.key = "x"; chip.kind = "usf"; S.song = {tracks: [{name: "a", midiPan: 0.5, notes: []}, {name: "b", midiPan: 0.5, pan: -0.25, notes: []}, {name: "c", midiPan: 0.5, notes: []}, {name: "d", midiPan: 0.5, notes: []}]}; chip.buffers = {a: {numberOfChannels: 2}, b: {numberOfChannels: 2}, d: {numberOfChannels: 1}}; S.levels = {chipTracks: new Set([0, 1, 3])}`);
   assert.deepEqual(JSON.parse(app.run(`JSON.stringify([0, 1, 2, 3].map(trackPanNow))`)), [0, -0.25, 0.5, 0.5]);
+});
+
+test("a song that was read again once is read again when the reader's answer is higher, and only then (#3837)", async () => {
+  const at1 = `for (const d of ["n64/sdk", "n64/ead", "n64/once"]) for (const i of [1, 2]) { const k = "ff1roll-draft-albums/" + d + "/song-" + i + ".mid"; songLS.setItem(k, JSON.stringify({...JSON.parse(songLS.getItem(k)), readRev: 1})); }`;
+  const app = await start({"n64/sdk": {n: 2, tables: true}, "n64/ead": {n: 2}, "n64/once": {n: 2, tables: true, rev: 1}}, at1);
+  assert.equal(await app.run("impReaderBackfill()"), 2);
+  assert.deepEqual(log(app), ["n64/sdk 1", "n64/sdk 2"]);
+  for (const d of ["n64/sdk", "n64/ead", "n64/once"]) assert.equal((await stub(app, d, 1)).readRev, 2, d);
+  assert.equal(await app.run("impReaderBackfill()"), 0, "once");
 });

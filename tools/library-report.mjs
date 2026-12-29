@@ -1,10 +1,11 @@
 // tools/library-report.mjs — what tools/library-test.mjs does with its stored results: `exact` (the songs of a console
 // that has a reference emulator, against it) and `report` (every threshold, the JSON, the page for a person).
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, renameSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { albumFaults, songFaults, exactFaults, spread, CHECKABLE, LIMITS } from "../src/import/song-check.js";
+import { albumFaults, songFaults, exactFaults, gameFaults, spread, CHECKABLE, LIMITS } from "../src/import/song-check.js";
 import { OUT, CONSOLE, engineOf, zipsOf, zipFiles, openApp } from "./library-test.mjs";
 import { REFS, matchSong, reasonsOf } from "./import-audit.mjs";
 
@@ -13,6 +14,7 @@ const readJson = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catc
 const writeJson = (f, o, gap) => { writeFileSync(f + ".tmp", JSON.stringify(o, null, gap)); renameSync(f + ".tmp", f); };
 const albumsOf = out => readdirSync(path.join(out, "albums")).filter(f => f.endsWith(".json")).sort().map(f => readJson(path.join(out, "albums", f))).filter(Boolean);
 
+const gameFile = (out, album) => path.join(out, "exact", "n64-" + album + ".json");
 function exactEngine(kind) {
   const h = createHash("sha1").update(engineOf(kind)).update(readFileSync(path.join(HERE, "import-audit.mjs"))).update(readFileSync(REFS[kind].bin()));
   return h.digest("hex").slice(0, 16);
@@ -22,8 +24,25 @@ export async function exact({dir, songs = 4, minutes = 6, secs = 20, only = null
   mkdirSync(E, {recursive: true});
   const { RUNNERS } = await import("./chip-worker.mjs");
   const engines = {};
-  let app = null, done = 0, left = 0;
+  let app = null, done = 0, left = 0, noGame = 0;
   for (const a of albumsOf(out)) {
+    if (a.kind === "usf" && !a.error && names.has(a.album.replace(/\+\d+$/, "")) && (!con || con === CONSOLE.usf)) { // N64: every song, against the game's own sound code
+      const prog = process.env.NR_USF_PCM, f = gameFile(out, a.album);
+      if (!prog) { noGame++; continue; }
+      const code = createHash("sha1").update(readFileSync(prog)).digest("hex").slice(0, 16), was = readJson(f), n64Secs = Math.max(secs, 30);
+      if (was && was.engine === engineOf("usf") && was.prog === code && was.stamp === a.stamp && was.secs === n64Secs) continue;
+      if (Date.now() > end || process.memoryUsage().rss > 3e9) { left++; continue; }
+      app = app || await openApp();
+      await app.albumsOf(await zipFiles(path.join(dir, a.album.replace(/\+\d+$/, "") + ".zip")));
+      const tmp = mkdtempSync(path.join(tmpdir(), "nr-usf-")), t0 = Date.now();
+      try {
+        const { compareAlbum } = await import("./n64/player-check.mjs");
+        const rows = await compareAlbum(app, await app.open(+(a.album.match(/\+(\d+)$/) || [0, 0])[1]), {prog, dir: tmp, secs: n64Secs});
+        writeJson(f, {engine: engineOf("usf"), prog: code, stamp: a.stamp, secs: n64Secs, rows}); done += rows.length;
+        console.log(`${a.album}: usf, ${rows.length} songs, ${rows.filter(r => r.say === "good").length} good, in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+      } finally { rmSync(tmp, {recursive: true, force: true}); }
+      continue;
+    }
     const zip = a.album.replace(/\+\d+$/, "");
     if (a.error || !REFS[a.kind] || !names.has(zip) || (con && CONSOLE[a.kind] !== con)) continue;
     if (!existsSync(REFS[a.kind].bin())) throw new Error("reference emulator missing at " + REFS[a.kind].bin() + " — run tools/chip-ref/build.sh");
@@ -47,6 +66,7 @@ export async function exact({dir, songs = 4, minutes = 6, secs = 20, only = null
     }
     console.log(`${a.album}: ${a.kind}, ${n} compared in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   }
+  if (noGame) console.log(`# ${noGame} Nintendo 64 albums not compared: NR_USF_PCM names no program that runs the game's sound code (tools/n64/player-check.mjs); the report does not call them good`);
   console.log(`# ${done} songs compared, ${left} albums with more to do`);
   return left ? 3 : 0;
 }
@@ -98,6 +118,17 @@ export function exactSentence(x) {
   return "Next to a trusted copy of the console, " + (x.low >= x.n ? "every song we compared" : x.low + " of the " + x.n + " songs we compared") + " sounds different: ".replace("sounds", x.low > 1 && x.low < x.n ? "sound" : "sounds") + why + ".";
 }
 
+const GAME_WHY = {parts: "parts are missing", "not the same music": "it is not the same music", "runs apart": "the speed is off", "loudness moves differently": "it gets louder and quieter in other places", "other colour of sound": "it sounds duller or brighter", "left and right differ": "left and right are not as they should be"};
+// what the comparison with the game's own sound code says of an N64 album: nothing when every song was compared and is right
+export function gameSentences(g, tested) {
+  const out = [], are = (n, t) => n >= t ? (t === 1 ? "its song" : "every song") : n + " of " + songsWord(t);
+  if (g.low) out.push("Next to the game's own sound code, " + are(g.low, g.n) + (g.low > 1 && g.low < g.n ? " sound" : " sounds") + " different: " + g.why.slice(0, 2).map(w => GAME_WHY[w.id] || w.id).join(", and ") + ".");
+  if (g.left >= tested && !g.n && !g.none) out.push("Not compared with the game's own sound yet, so nobody knows whether it plays the right music.");
+  else if (g.left) out.push(songsWord(g.left) + " not compared with the game's own sound yet.");
+  if (g.none) out.push((g.none === 1 ? "1 song" : g.none + " songs") + " cannot be compared: the emulator does not play " + (g.none === 1 ? "it" : "them") + ".");
+  return out;
+}
+
 // where a fault most likely comes from, for the next jobs: [cause, place in the code]. Suspicions, not findings.
 export const SUSPECT = {
   "no-open": "per message, see errors", error: "per message, see errors",
@@ -128,17 +159,25 @@ export function buildReport({dir, out = OUT}) {
     const said = r.faults.map(f => sentence(f, r.tested, {error: errs[0]}));
     let verdict = r.verdict;
     if (x && x.bad) { said.push(exactSentence(x)); verdict = "bad"; for (const w of x.why) cause(w.id, a.album, w.songs); } else if (x && x.low) { said.push(exactSentence(x)); if (verdict === "good") verdict = "some"; for (const w of x.why) cause(w.id, a.album, w.songs); }
+    let game = null;
+    if (a.kind === "usf" && !a.error) { // good only when every song was held against the game's own sound
+      const rec = readJson(gameFile(out, a.album));
+      game = gameFaults(rec && rec.engine === engineOf("usf") && rec.stamp === a.stamp ? rec.rows : null, a.rows.filter(w => !w.error && !w.silent).length);
+      said.push(...gameSentences(game, a.rows.length));
+      for (const w of game.why) cause("game: " + w.id, a.album, w.songs);
+      if (game.bad) verdict = "bad"; else if (game.low && verdict === "good") verdict = "some"; else if (verdict === "good" && (game.none || game.left)) verdict = "unchecked";
+    }
     for (const f of r.faults) cause(f.id, a.album, f.songs);
     albums.push({album: a.album, title: a.title || a.album, console: CONSOLE[a.kind] || (/expansion/.test(a.error || "") ? "nes" : null), verdict, songs: a.rows.length, tested: r.tested, wrong: r.wrong,
-      weight: a.error ? 2 : Math.max((r.weight || 0) / Math.max(1, r.tested), x && x.bad ? 0.5 * x.low / x.n : 0), faults: r.faults, exact: x, says: said,
+      weight: a.error ? 2 : Math.max((r.weight || 0) / Math.max(1, r.tested), x && x.bad ? 0.5 * x.low / x.n : 0, game && game.bad ? game.low / game.n : 0), faults: r.faults, exact: x, game, says: said,
       bad: a.rows.map((w, i) => ({n: w.n, title: w.title, faults: r.songs[i]})).filter(w => w.faults.length)});
   }
   const got = new Set(have.map(a => a.album.replace(/\+\d+$/, "")));
   for (const c of causes.values()) c.examples = c.examples.sort((p, q) => q[0] - p[0]).slice(0, 3).map(e => e[1]);
   albums.sort((p, q) => q.weight - p.weight || q.wrong - p.wrong || p.title.localeCompare(q.title));
   const n = v => albums.filter(a => a.verdict === v).length;
-  return {when: new Date().toISOString(), limits: LIMITS, zips: names.length, untested: names.filter(z => !got.has(z)), albums: albums.length, good: n("good"), some: n("some"), bad: n("bad"),
-    songs: albums.reduce((s, a) => s + a.songs, 0), tested: albums.reduce((s, a) => s + a.tested, 0), compared: albums.reduce((s, a) => s + (a.exact ? a.exact.n : 0), 0),
+  return {when: new Date().toISOString(), limits: LIMITS, zips: names.length, untested: names.filter(z => !got.has(z)), albums: albums.length, good: n("good"), some: n("some"), bad: n("bad"), unchecked: n("unchecked"),
+    songs: albums.reduce((s, a) => s + a.songs, 0), tested: albums.reduce((s, a) => s + a.tested, 0), compared: albums.reduce((s, a) => s + (a.exact ? a.exact.n : a.game ? a.game.n : 0), 0),
     causes: [...causes.values()].sort((p, q) => q.albums - p.albums), errors: Object.fromEntries([...errors].sort((p, q) => q[1].albums - p[1].albums).map(([k, v]) => [k, {albums: v.albums, examples: v.examples.slice(0, 3)}])), list: albums};
 }
 
@@ -146,13 +185,15 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", 
 export function reportHtml(r) {
   const bad = r.list.filter(a => a.verdict === "bad"), some_ = r.list.filter(a => a.verdict === "some"), cons = [...new Set(r.list.map(a => a.console))].filter(Boolean);
   const card = (a, k) => `<li><h3>${esc(a.title)}</h3><p class="c">${esc(CONSOLE_NAME[a.console] || "")}</p><p>${esc(a.says.slice(0, k).join(" "))}</p></li>`;
-  const lines = cons.map(c => { const l = r.list.filter(a => a.console === c), b = l.filter(a => a.verdict === "bad").length, s = l.filter(a => a.verdict === "some").length; return {c, l: l.length, b, s, g: l.length - b - s}; }).sort((p, q) => q.l - p.l);
-  const row = x => `<li><b>${esc(CONSOLE_NAME[x.c])}</b><span class="bar" aria-hidden="true"><i class="g" style="flex:${x.g}"></i><i class="s" style="flex:${x.s}"></i><i class="b" style="flex:${x.b}"></i></span><span>${x.l} albums: ${x.g} good, ${x.s} with a few wrong songs, ${x.b} bad</span></li>`;
+  const lines = cons.map(c => { const l = r.list.filter(a => a.console === c), b = l.filter(a => a.verdict === "bad").length, s = l.filter(a => a.verdict === "some").length; const u = l.filter(a => a.verdict === "unchecked").length; return {c, l: l.length, b, s, u, g: l.length - b - s - u}; }).sort((p, q) => q.l - p.l);
+  const row = x => `<li><b>${esc(CONSOLE_NAME[x.c])}</b><span class="bar" aria-hidden="true"><i class="g" style="flex:${x.g}"></i><i class="s" style="flex:${x.s}"></i><i class="b" style="flex:${x.b}"></i></span><span>${x.l} albums: ${x.g} good, ${x.s} with a few wrong songs, ${x.b} bad${x.u ? ", " + x.u + " not compared" : ""}</span></li>`;
   const day = new Date(r.when).toLocaleDateString("en-US", {month: "long", day: "numeric", year: "numeric"});
-  const no = ["Whether PlayStation, PlayStation 2 and Nintendo 64 songs sound exactly like the real console. The test finds songs that are broken, silent or mixed up there, not an instrument that is slightly wrong.",
+  const no = ["Whether PlayStation and PlayStation 2 songs sound exactly like the real console. The test finds songs that are broken, silent or mixed up there, not an instrument that is slightly wrong.",
     r.tested < r.songs ? `${(r.songs - r.tested).toLocaleString("en-US")} of ${r.songs.toLocaleString("en-US")} songs. ${r.tested.toLocaleString("en-US")} were tested, spread over every album, and each up to its first one or two minutes.` : "What comes after the first two minutes of a song (one minute on the Super Nintendo).",
     "How sure a missing note is on the Nintendo (NES): there the copy we compare with is a good one, not a perfect one.",
     "Whether a song has the right name.", "What the phone adds: its speaker, headphones and the volume while you skip between songs."];
+  const un = r.list.filter(a => a.verdict === "unchecked");
+  if (un.length) no.unshift(...un.map(a => a.title + ": " + a.says.join(" ")));
   if (r.untested.length) no.unshift(r.untested.length + " albums, not reached yet: " + r.untested.join(", ") + ".");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your library, tested</title><style>
 :root{color-scheme:light dark;--bg:#f6f5f1;--card:#fff;--ink:#1c1c1e;--dim:#5e5e63;--line:#dddbd3;--g:#3f8f5b;--s:#d99a1c;--b:#c8402f}
@@ -166,7 +207,7 @@ ul.k li{padding:10px 0;border-bottom:1px solid var(--line)}ul.k span{display:blo
 ul.t li{padding:6px 0 6px 18px;position:relative}ul.t li:before{content:"";position:absolute;left:2px;top:15px;width:6px;height:6px;border-radius:3px;background:var(--dim)}summary{font-size:17px;font-weight:600;padding:12px 0;min-height:44px}
 </style></head><body><main>
 <h1>Your library, tested</h1><p class="d">${esc(day)}. ${r.zips} files, ${r.tested.toLocaleString("en-US")} songs played through the app's own player and measured, without a sound.</p>
-<div class="n"><div class="g"><b>${r.good}</b><span>good albums</span></div><div class="s"><b>${r.some}</b><span>a few wrong songs</span></div><div class="b"><b>${r.bad}</b><span>bad albums</span></div></div>
+<div class="n"><div class="g"><b>${r.good}</b><span>good albums</span></div><div class="s"><b>${r.some}</b><span>a few wrong songs</span></div><div class="b"><b>${r.bad}</b><span>bad albums</span></div></div>${r.unchecked ? `<p class="d">${r.unchecked} more could not be called good: not every song was compared with the game. They are under Not tested.</p>` : ""}
 <h2>By console</h2><ul class="k">${lines.map(row).join("")}</ul>
 <h2>The bad albums, worst first</h2><ul class="l">${bad.map(a => card(a, 2)).join("") || "<li>None.</li>"}</ul>
 <h2>Good, with a few wrong songs</h2><details><summary>Show all ${some_.length}</summary><ul class="l">${some_.map(a => card(a, 1)).join("")}</ul></details>
@@ -179,7 +220,7 @@ export async function report(o) {
   const out = o.out || OUT, r = buildReport({dir: o.dir, out});
   writeJson(path.join(out, "report.json"), r, 1);
   if (o.html) { mkdirSync(path.dirname(o.html), {recursive: true}); writeFileSync(o.html, reportHtml(r)); }
-  console.log(`${r.albums} albums: ${r.good} good, ${r.some} with a few wrong songs, ${r.bad} bad (${r.tested} of ${r.songs} songs tested, ${r.compared} compared)`);
+  console.log(`${r.albums} albums: ${r.good} good, ${r.some} with a few wrong songs, ${r.bad} bad${r.unchecked ? ", " + r.unchecked + " not compared, so not called good" : ""} (${r.tested} of ${r.songs} songs tested, ${r.compared} compared)`);
   for (const c of r.causes) console.log(`  ${c.id}: ${c.albums} albums, ${c.songs} songs`);
   if (r.untested.length) console.log("  not reached: " + r.untested.length);
   console.log("report: " + path.join(out, "report.json") + (o.html ? "\npage: " + o.html : ""));

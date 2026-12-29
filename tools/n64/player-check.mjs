@@ -1,4 +1,4 @@
-// tools/n64/player-check.mjs <album.zip | folder of zips> [--only a,b] [--songs 0] [--secs 120] [--out file.json] [--list]
+// tools/n64/player-check.mjs <album.zip | folder of zips> [--only a,b] [--songs 0] [--pick 3,7] [--secs 120] [--out file.json] [--list]
 // Compares what the Retro Player puts out for an N64 song with what the game's own sound code puts out, start to end.
 //
 // Every earlier check stopped short of that: the library test measures the render before the player's graph, the notes
@@ -14,7 +14,8 @@
 // One line a song: like (0..1, the notes over time: both spectra in semitones), other (the best of the album's other
 // songs), drift (ms the two run apart by the end), level (dB, ours before the song gain; the emulator's own scale is
 // about 6 dB below), swing (how far the level difference moves within the song), tone (dB, the colour of the sound:
-// octave bands), side (dB, left against right), lost (rendered parts that no track of the song plays).
+// octave bands), side (dB, left against right), lost (rendered parts that no track of the song plays). Songs the emulator cannot play
+// are "not compared", never good. tools/library-test.mjs exact runs the same comparison over a library.
 import "../vm-flag.mjs";
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, statSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -26,7 +27,12 @@ import { spread } from "../../src/import/song-check.js";
 import { loudMeter, songGainDb } from "../../src/audio/loudness.js";
 
 const RATE = 32000, N = 8192, HOP = 2048, BANDS = 84, LOW = 32.7;
-export const GOOD = {like: 0.7, lead: 0.1, twin: 0.95, drift: 60, swing: 6, tone: 9, side: 4}; // a song outside any of these is named
+// A song outside any of these is named. lead: it must be this much more like its own song than like any other, but for a
+// song the game itself plays so alike (twin: the game's two are as like each other as ours is to the other, less this).
+// drift: ms, and driftBy: more for each second compared. The SDK's player keeps a tick as a whole number of µs, rounded
+// down, so the game runs up to 0.15 % ahead of the written tempo: 90 ms a minute, which nobody hears.
+export const GOOD = {like: 0.7, lead: 0.1, twin: 0.03, drift: 60, driftBy: 1.5, swing: 6, tone: 9, side: 4};
+const apart = r => Math.abs(r.drift) > GOOD.drift + GOOD.driftBy * (r.heard || 0);
 
 // ---- the picture of a sound: per hop the strength of each semitone, its level, left and right
 function fft(re, im) {
@@ -76,8 +82,11 @@ function attackLag(a, b, from, to, about, reach) { // ×5 ms, around `about`
 }
 const dB = x => x > 0 ? 10 * Math.log10(x) : -Infinity, sum = a => a.reduce((x, y) => x + y, 0), mid = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
 export function compare(ours, game) {
-  const {lag, like} = bestLag(ours, game), n = Math.min(ours.rows.length, game.rows.length - lag), from = Math.max(0, -lag);
+  const {lag, like} = bestLag(ours, game), from = Math.max(0, -lag);
   const o = i => ours.l[i] + ours.r[i], g = i => game.l[i + lag] + game.r[i + lag];
+  let n = Math.min(ours.rows.length, game.rows.length - lag);
+  // the rest after the last note is no music: the time between the two and their levels are not read from it
+  { let a = 0, b = 0; for (let i = from; i < n; i++) { a += o(i); b += g(i); } while (n > from + 1 && o(n - 1) * (n - from) < a * 10 ** -3.5 && g(n - 1) * (n - from) < b * 10 ** -3.5) n--; }
   let eo = 0, eg = 0; for (let i = from; i < n; i++) { eo += o(i); eg += g(i); }
   // the level second by second, where the game is within 25 dB of its own average
   const step = Math.round(1 / ours.hop), diffs = [];
@@ -89,9 +98,12 @@ export function compare(ours, game) {
   const bal = (p, l) => { let a = 0, b = 0; for (let i = from; i < n; i++) { a += p.l[i + l]; b += p.r[i + l]; } return dB(a) - dB(b); };
   const five = ours.hop / 0.005, w = Math.min(3000, Math.floor(ours.env.length / 2)), start = Math.max(0, Math.round(from * five)), about = Math.round(lag * five);
   const l0 = attackLag(ours.env, game.env, start, start + w, about, 20), rows = Math.round(w / five), tail = Math.max(from, n - rows);
-  let end = lag, best = -1; for (let k = lag - 16; k <= lag + 16; k++) { const c = likeness(ours, game, k, tail, n); if (c > best) { best = c; end = k; } } // where the end fits, to a hop; its attacks say it finer
+  // where the end fits, to a hop; its attacks say it finer. Another place than the start's only when it fits clearly
+  // better: a drum roll or a held chord fits as well a second away, and two sounds that agree were called
+  // 1 s apart. No further than 6 % of what was compared, for the same reason
+  let end = lag, best = likeness(ours, game, lag, tail, n) + 0.03; const far = Math.min(16, 1 + Math.ceil(0.06 * n)); for (let k = lag - far; k <= lag + far; k++) { const c = likeness(ours, game, k, tail, n); if (c > best) { best = c; end = k; } }
   const l1 = attackLag(ours.env, game.env, Math.max(start, Math.round(n * five) - w), Math.round(n * five), l0 + Math.round((end - lag) * five), 12);
-  return {like, lag: +(lag * ours.hop).toFixed(2), drift: (l1 - l0) * 5, level: dB(eo) - dB(eg), swing: off.length ? off[Math.floor(off.length * 0.9)] : 0, tone: Math.max(...tones), side: Math.abs(bal(ours, 0) - bal(game, lag)), heard: n * ours.hop};
+  return {like, lag: +(lag * ours.hop).toFixed(2), drift: (l1 - l0) * 5, level: dB(eo) - dB(eg), swing: off.length ? off[Math.floor(off.length * 0.9)] : 0, tone: Math.max(...tones), side: Math.abs(bal(ours, 0) - bal(game, lag)), left: +bal(ours, 0).toFixed(1), gameLeft: +bal(game, lag).toFixed(1), heard: n * ours.hop};
 }
 
 // Nintendo's own drivers (EAD) count the picture's frames, and the emulator lets them come about 5 % slow (measured in
@@ -100,10 +112,14 @@ export function stretched(p, by) {
   const at = (a, f) => Array.from({length: Math.floor(a.length / by)}, (_, i) => a[Math.min(a.length - 1, Math.round(i * by))]);
   return {rows: at(p.rows), l: at(p.l), r: at(p.r), hop: p.hop, env: at(p.env)};
 }
-function bestCompare(a, b) {
+export function bestCompare(a, b, ead = false) {
   let c = compare(a, b);
-  if (c.like >= GOOD.like && Math.abs(c.drift) <= GOOD.drift) return c;
+  if (!ead || (c.like >= GOOD.like && !apart(c))) return c; // any other driver at another speed is our fault
+  const plain = c;
   for (let by = 1.03; by < 1.0605; by += 0.0025) { const q = compare(a, stretched(b, by)); if (q.like > c.like + 0.1) c = {...q, slow: +((by - 1) * 100).toFixed(2)}; else if (c.slow && q.like > c.like) c = {...q, slow: +((by - 1) * 100).toFixed(2)}; }
+  // a jingle of Nintendo's own driver is too short for the 5 % to spoil its likeness: there it is enough that the
+  // stretch these songs all have (4 to 5.5 %) brings the end together and fits no worse
+  if (c === plain && c.like >= GOOD.like) for (let by = 1.04; by < 1.0555; by += 0.0025) { const q = compare(a, stretched(b, by)); if (!apart(q) && q.like >= c.like) c = {...q, slow: +((by - 1) * 100).toFixed(2)}; }
   return c;
 }
 
@@ -112,7 +128,8 @@ export async function playerMix(app, M, {bytes, libs, slot, tracks, secs}) {
   const run = RUNNERS.usf, res = await run.run(M, run.parse(M)(bytes, libs), slot, secs, () => {}), st = run.stream(M, res, {sampleRate: RATE});
   const names = st.tracks, C = app.context;
   C.__names = names; C.__tracks = tracks;
-  const how = JSON.parse(app.run(`(() => { S.song = {tracks: __tracks}; const at = __names.map(n => chipPartTrack(n)); S.levels = {console: 1, synth: 1, chipTracks: new Set(at.filter(i => i >= 0))}; return JSON.stringify(at.map(i => i < 0 ? null : {ti: i, pan: (typeof trackPanNow === "function" ? trackPanNow : trackPan)(i)})); })()`));
+  C.__stereo = !!run.stereo; // the app asks its rendered buffers whether a part has its place already (chipPlaced); with none it panned every part twice
+  const how = JSON.parse(app.run(`(() => { S.song = {tracks: __tracks}; const at = __names.map(n => chipPartTrack(n)); S.levels = {console: 1, synth: 1, chipTracks: new Set(at.filter(i => i >= 0))}; chip.pcm = __stereo ? Object.fromEntries(__names.map(n => [n, {l: 1}])) : null; return JSON.stringify(at.map(i => i < 0 ? null : {ti: i, pan: (typeof trackPanNow === "function" ? trackPanNow : trackPan)(i)})); })()`));
   const len = Math.min(st.frames, Math.round((secs + (st.leadSec || 0)) * RATE)), L = new Float32Array(len), R = new Float32Array(len), lost = new Set(), heard = new Set(), all = loudMeter(RATE);
   for (let at = 0; at < len;) {
     const n = Math.min(RATE, len - at), got = st.render(n), wl = new Float32Array(n), wr = new Float32Array(n);
@@ -129,7 +146,7 @@ export async function playerMix(app, M, {bytes, libs, slot, tracks, secs}) {
     all.push(wl, wr); at += n; // the level the player measures: every rendered part, whether it plays or not
   }
   const m = all.result(), out = loudMeter(RATE); out.push(L, R);
-  return {L, R, lost: [...lost], heard: [...heard], song: m, gain: songGainDb(m), out: +(out.result().lufs + songGainDb(m)).toFixed(1)};
+  return {L, R, ead: !!(res.result && res.result.gen), lost: [...lost], heard: [...heard], song: m, gain: songGainDb(m), out: +(out.result().lufs + songGainDb(m)).toFixed(1)};
 }
 
 // ---- theirs
@@ -154,17 +171,50 @@ export function verdict(r) {
   if (r.lost.length) bad.push(r.lost.length + " of " + (r.lost.length + r.parts) + " parts not played");
   if (r.like < GOOD.like) bad.push("not the same music");
   if (r.other > r.like - GOOD.lead) bad.push("as much like " + r.otherAt);
-  if (!r.slow && Math.abs(r.drift) > GOOD.drift) bad.push("runs apart");
+  if (!r.slow && apart(r)) bad.push("runs apart");
   if (r.swing > GOOD.swing) bad.push("loudness moves differently");
   if (r.tone > GOOD.tone) bad.push("other colour of sound");
   if (r.side > GOOD.side) bad.push("left and right differ");
   return bad.join(", ") || "good";
 }
 
+const f1 = (x, d = 1) => Number.isFinite(x) ? x.toFixed(d) : "-";
+export const sayRow = r => r.say + (r.error ? " (" + r.error + ")" : ` | like ${f1(r.like, 2)} other ${f1(r.other, 2)} drift ${r.drift} ms${r.slow ? " (the emulator plays it " + r.slow + " % slow)" : ""} level ${f1(r.level)} swing ${f1(r.swing)} tone ${f1(r.tone)} side ${f1(r.side)} parts ${r.parts} lost ${r.lost.length} | song ${r.song} LUFS gain ${r.gain} plays at ${r.out}`);
+// One open album (openApp's open): songs `pick` (row numbers) compared. → rows {n, title, say, …}; say: "good", what is
+// wrong, or, with none: true, why there is nothing to compare with (the emulator gave up or stayed silent).
+export async function compareAlbum(app, o, {prog, dir, secs: max = 120, pick = [...o.list.keys()], name = ""}) {
+  const M = o.sess.M, rows = [], pics = [];
+  for (const j of pick) {
+    const e = o.list[j], bytes = o.sess.rows[e.n].bytes, r = {album: name, n: j + 1, title: e.title};
+    rows.push(r);
+    let theirs = false;
+    try {
+      app.app.context.__n = e.n;
+      const cap = await app.app.run("impCaptureRun(S.nsfSess, __n)");
+      if (!cap) throw new Error("silent");
+      const secs = Math.max(1, Math.min(max, cap.cap.secs)), mix = await playerMix(app.app, M, {bytes, libs: o.libs, slot: 1, tracks: cap.tracks, secs}), u = M.parseUSF(bytes);
+      theirs = true;
+      const game = gameSound(prog, dir, {bytes, libs: o.libs, secs: secs + 4, tags: {...Object.assign({}, ...Object.values(o.libs).map(b => M.parseUSF(b).tags)), ...u.tags}});
+      theirs = false;
+      if (!game.L.some(x => Math.abs(x) > 1e-3)) { Object.assign(r, {none: true, error: "the game's code gave no sound in the emulator"}); continue; }
+      const a = picture(mix.L, mix.R, RATE), b = picture(game.L, game.R, game.rate);
+      pics.push({r, a, b});
+      Object.assign(r, {secs: +secs.toFixed(1), parts: mix.heard.length, lost: mix.lost, song: mix.song.lufs, gain: +mix.gain.toFixed(1), out: mix.out}, bestCompare(a, b, mix.ead));
+    } catch (err) { r.error = theirs ? "the emulator did not finish this song" : String(err && err.message || err).slice(0, 200); if (theirs) r.none = true; }
+  }
+  for (const p of pics) { p.r.other = 0; for (const q of pics) if (q !== p) {
+    const c = bestLag(p.a, q.b, -8, 40).like;
+    if (c > p.r.other && c > p.r.like - GOOD.lead && bestLag(p.b, q.b, -40, 40).like > c - GOOD.twin) { (p.r.twins = p.r.twins || []).push(q.r.title); continue; } // the game's own two are as alike
+    if (c > p.r.other) { p.r.other = c; p.r.otherAt = q.r.title; }
+  } }
+  for (const r of rows) r.say = r.none ? "not compared" : verdict(r);
+  return rows;
+}
+
 async function main() {
   const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf("--" + k); return i < 0 ? d : args[i + 1]; };
-  const prog = process.env.NR_USF_PCM, at = args[0], max = +opt("secs", 120), some = +opt("songs", 0), only = (opt("only", "") || "").split(",").filter(Boolean);
-  if (!at || !prog) { console.log("usage: NR_USF_PCM=<program> node tools/n64/player-check.mjs <album.zip | folder> [--only a,b] [--songs n] [--secs s] [--out file.json] [--list]"); process.exit(2); }
+  const prog = process.env.NR_USF_PCM, at = args[0], max = +opt("secs", 120), some = +opt("songs", 0), pickN = opt("pick", "").split(",").filter(Boolean).map(Number), only = (opt("only", "") || "").split(",").filter(Boolean);
+  if (!at || !prog) { console.log("usage: NR_USF_PCM=<program> node tools/n64/player-check.mjs <album.zip | folder> [--only a,b] [--songs n] [--pick 3,7] [--secs s] [--out file.json] [--list]"); process.exit(2); }
   const zips = (statSync(at).isDirectory() ? readdirSync(at).filter(f => /\.zip$/i.test(f)).sort().map(f => path.join(at, f)) : [at]).filter(f => !only.length || only.includes(path.basename(f).replace(/\.zip$/i, "")));
   const app = await openApp(), dir = mkdtempSync(path.join(tmpdir(), "nr-usf-")), all = [];
   try {
@@ -172,26 +222,10 @@ async function main() {
       const name = path.basename(z).replace(/\.zip$/i, ""), albums = await app.albumsOf(await zipFiles(z));
       for (let i = 0; i < albums.length; i++) {
         if (albums[i].kind !== "usf") continue;
-        const o = await app.open(i), M = o.sess.M, pick = some ? spread(o.list.length, some) : [...o.list.keys()], rows = [], pics = [];
-        for (const j of pick) {
-          const e = o.list[j], row = o.sess.rows[e.n], bytes = row.bytes, r = {album: name, n: j + 1, title: e.title};
-          rows.push(r);
-          try {
-            app.app.context.__n = e.n;
-            const cap = await app.app.run("impCaptureRun(S.nsfSess, __n)");
-            if (!cap) throw new Error("silent");
-            const secs = Math.max(1, Math.min(max, cap.cap.secs)), mix = await playerMix(app.app, M, {bytes, libs: o.libs, slot: 1, tracks: cap.tracks, secs});
-            const u = M.parseUSF(bytes), game = gameSound(prog, dir, {bytes, libs: o.libs, secs: secs + 4, tags: {...Object.assign({}, ...Object.values(o.libs).map(b => M.parseUSF(b).tags)), ...u.tags}});
-            const a = picture(mix.L, mix.R, RATE), b = picture(game.L, game.R, game.rate);
-            pics.push({r, a, b});
-            Object.assign(r, {secs: +secs.toFixed(1), parts: mix.heard.length, lost: mix.lost, song: mix.song.lufs, gain: +mix.gain.toFixed(1), out: mix.out, silent: !game.L.some(x => Math.abs(x) > 1e-3)}, bestCompare(a, b));
-          } catch (err) { r.error = String(err && err.message || err).slice(0, 200); }
-        }
-        for (const p of pics) { p.r.other = 0; for (const q of pics) if (q !== p) { const c = bestLag(p.a, q.b, -8, 40).like; if (c > p.r.other && !(p.r.twins || []).includes(q.r.title) && c > p.r.like - GOOD.lead && bestLag(p.b, q.b, -40, 40).like > GOOD.twin) { (p.r.twins = p.r.twins || []).push(q.r.title); continue; } /* the game has this tune twice */ if (c > p.r.other) { p.r.other = c; p.r.otherAt = q.r.title; } } }
-        const f = (x, d = 1) => Number.isFinite(x) ? x.toFixed(d) : "-";
-        for (const r of rows) { r.say = r.silent ? "the game's code gave no sound here" : verdict(r); if (args.includes("--list") || r.say !== "good") console.log(`${name} ${r.n} ${r.title}: ${r.say}` + (r.error ? " (" + r.error + ")" : ` | like ${f(r.like, 2)} other ${f(r.other, 2)} drift ${r.drift} ms${r.slow ? " (the emulator plays it " + r.slow + " % slow)" : ""} level ${f(r.level)} swing ${f(r.swing)} tone ${f(r.tone)} side ${f(r.side)} parts ${r.parts} lost ${r.lost.length} | song ${r.song} LUFS gain ${r.gain} plays at ${r.out}`)); }
-        const ok = rows.filter(r => r.say === "good").length;
-        console.log(`${name}: ${rows.length} of ${o.list.length} songs compared, ${ok} good, ${rows.length - ok} not`);
+        const o = await app.open(i), pick = pickN.length ? pickN.filter(n => n <= o.list.length).map(n => n - 1) : some ? spread(o.list.length, some) : [...o.list.keys()];
+        const rows = await compareAlbum(app, o, {prog, dir, secs: max, pick, name}), none = rows.filter(r => r.none).length, ok = rows.filter(r => r.say === "good").length;
+        for (const r of rows) if (args.includes("--list") || r.say !== "good") console.log(`${name} ${r.n} ${r.title}: ${sayRow(r)}`);
+        console.log(`${name}: ${rows.length - none} of ${o.list.length} songs compared, ${ok} good, ${rows.length - none - ok} not${none ? ", " + none + " with nothing to compare" : ""}`);
         all.push(...rows);
       }
     }

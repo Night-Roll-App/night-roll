@@ -13,6 +13,8 @@
 //           slices). --songs N: that many songs of each album, spread over it (0 = all).
 //   report  puts every threshold to the stored results: <out>/report.json, and one page for a person (--html).
 //   exact   the songs of the consoles import-audit has a reference emulator for, against that emulator; same slices.
+//           Nintendo 64: every song, the player's mix against the game's own sound code (n64/player-check.mjs; NR_USF_PCM
+//           names the program, a whole album a slice). An N64 album that was not compared is never called good.
 import "./vm-flag.mjs";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";

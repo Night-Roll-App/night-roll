@@ -10,7 +10,8 @@ import zlib from "node:zlib";
 import { inflateRaw, decompress1172, is1172, parseCSeq, cseqNotes, unrollTracks, findMusicTable, miniOverrideWords, miniRareTrack,
          findRareBankFile, readRareBank, isKitInstrument, envelopeGain, renderRare, rareSequenceOfSet, ENV_FLOOR, panGains,
          findFxParams, SdkFx, SMALLROOM_FX, attachGains, parse1172, findRamSequences, miniRamSequence, findSeqFileInRam,
-         miniOverrideRegs, findRareBanks, sampleDecay, attachVoiceShapes, SHAPE_LEVELS, findSeqPlayers, maskedChannels, tagSeconds, findSongRows, banksOfFile } from "../tools/n64/rare.mjs";
+         miniOverrideRegs, findRareBanks, sampleDecay, attachVoiceShapes, SHAPE_LEVELS, findSeqPlayers, maskedChannels, tagSeconds, findSongRows, banksOfFile,
+         volumeSquared, voiceRate, unpackRnc1, rncWhole, findNumberedSongs, findRunningFx, ownTracks } from "../tools/n64/rare.mjs";
 import { readSmf } from "../tools/capture-diff.mjs";
 import { SparseImage, PJ64_RDRAM, rdramOf } from "../tools/n64/usf.mjs";
 import { sequenceOfSet } from "../tools/n64/capture.mjs";
@@ -562,7 +563,7 @@ test("the SDK sequence file in RAM ('S1', absolute ROM offsets) with the song pa
   const st2 = state({bytes: {0x5000: Uint8Array.from([...header, ...e2, 0, 0, 0, 0]), 0x9000: inRam}});
   const pick = n => { st2.write(0x70, Uint8Array.from(le32(n ?? 1))); return rareSequenceOfSet({rom: trimmed, state: st2, tags: {}, top: {state: n == null ? [] : [{offset: 0x70, bytes: Uint8Array.from(le32(n))}]}}); };
   assert.deepEqual([0, 1, 2, 3, null].map(n => pick(n).res.notes[0].midi), [60, 61, 62, 63, 61]);
-  assert.deepEqual([pick(0).res.readRev, out.res.readRev], [1, undefined], "an older reader read only the trimmed set wrong");
+  assert.deepEqual([pick(0).res.readRev, out.res.readRev], [2, 2], "an older reader played every song of this driver with another sound");
   assert.ok(pick(2).res.seconds < 2, "the music's length: " + pick(2).res.seconds);
   // a mini that sets nothing: the manifest names the register, read from the lib's own state
   st.write(0x70, Uint8Array.from(le32(3)));
@@ -801,14 +802,118 @@ test("songs an older reader read wrong are read again by themselves: new notes, 
   const after = await Promise.all(["first-song", "second-song", "held-song"].map(read));
   assert.equal(new Set(after.map(x => x.p.join())).size, 3, "three songs: " + JSON.stringify(after.map(x => x.p)));
   after.forEach((x, i) => {
-    assert.deepEqual([x.title, x.order, x.composer, x.mine, x.kept, x.rev], [before[i].title, i + 1, "Him", "song", true, 1]);
+    assert.deepEqual([x.title, x.order, x.composer, x.mine, x.kept, x.rev], [before[i].title, i + 1, "Him", "song", true, 2]);
     assert.deepEqual(x.anns, ["his note"], "the old song's loop note goes (these do not loop), his own stays");
     assert.ok(x.secs < 5, "the length is the song's own: " + x.secs);
     assert.equal(x.loud, null); assert.deepEqual(x.effect, {v: 1}, "asked again (impEffectsBackfill): the old one was about the wrong song's length");
   });
   const other = JSON.parse(await app.run(`(async () => JSON.stringify(await draftRead("albums/n64/other/a.mid")))()`));
-  assert.deepEqual([other.readRev, other.tracks.length > 0, other.title], [1, true, "Other"], "only marked");
+  assert.deepEqual([other.readRev, other.tracks.length > 0, other.title], [2, true, "Other"], "only marked");
   assert.equal(app.run(`JSON.parse(songLS.getItem("ff1roll-draft-albums/snes/other/b.mid")).readRev`), undefined, "no other system is looked at");
   app.run("__M.sequenceOfSet = () => { throw new Error('read again'); }; idbNsfGet = async () => { throw new Error('opened again'); }");
   assert.equal(await app.run("impReaderBackfill()"), 0, "once");
+});
+
+// ---- #3837: what the games' own sound showed the reader did wrong ----------------
+const seqSet = (events, {bank = bankState(), rom = squareRom(), extra = {}, tags = {}, top = []} = {}) => { // one song in memory, the test bank
+  const img = cseq([events]), pad = new Uint8Array(img.length + 3 & ~3); pad.set(img);
+  const st = state({bytes: {0x9000: pad}}); for (const r of bank.ranges) st.write(r.offset, r.bytes);
+  for (const [a, v] of Object.entries(extra)) st.write(+a, Uint8Array.from(le32(v)));
+  return {rom, state: st, tags, top: {state: top}};
+};
+const K0 = a => (0x80000000 | a) >>> 0;
+// multu t6,t6 · mflo t7 · sra t8,t7,15: libaudio env.c squares the volume it is given
+const SQUARES = {[PJ64_RDRAM + 0x8000]: 0x01CE0019, [PJ64_RDRAM + 0x8004]: 0x00007812, [PJ64_RDRAM + 0x8008]: 0x000FC3C3};
+
+test("the volume is squared where the game's own synthesizer squares it, and only there", async () => {
+  const one = (vel, extra) => { const set = seqSet([...tempo(500000), 0, 0xC0, 0, ...note(0, 0, 60, vel, 96), ...END], {extra}); return renderN64(rareSequenceOfSet(set).res, {set, banks: [0], sampleRate: 22050, stereo: false, reverb: false}); };
+  const top = async (vel, extra) => { const r = await one(vel, extra), x = Object.values(r).find(v => v instanceof Float32Array); return Math.max(...x.subarray(0, 4000)); };
+  assert.equal(volumeSquared(rdramOf(state({words: {0x8000: 0x01CE0019, 0x8004: 0x00007812, 0x8008: 0x000FC3C3}})).ram), true);
+  assert.equal(volumeSquared(rdramOf(state({words: {0x8000: 0x01CF0019, 0x8004: 0x00007812, 0x8008: 0x000FC3C3}})).ram), false, "two different registers");
+  const plain = await top(64) / await top(127), squared = await top(64, SQUARES) / await top(127, SQUARES);
+  assert.ok(Math.abs(plain - 64 / 127) < 0.01 && Math.abs(squared - (64 / 127) ** 2) < 0.01, plain + " " + squared);
+});
+
+test("a sample with ratio 1 plays at the game's output rate, not at the rate its bank states; the DAC's rounding is no other rate", () => {
+  const at = dac => { const st = bankState(); if (dac) st.write(0x430, Uint8Array.from(le32(dac))); return voiceRate({state: st}, 44100); };
+  assert.equal(at(null), 44100);
+  assert.equal(at(1520), Math.round(48681812 / 1521), "a 44100 bank in a game that mixes at 32 kHz");
+  assert.equal(at(1103), 44100);
+});
+
+test("a player's start mask 0x00FF silences nothing", () => {
+  assert.deepEqual(maskedChannels({mask: 0xFF}, [0, 8, 9]), []);
+  assert.deepEqual(maskedChannels({mask: 0xFFFE}, [0, 8, 9]), [0]);
+});
+
+test("cc32 names the bank half of the program; a channel that never picked an instrument plays the bank's first, channel 9 its percussion", () => {
+  const p = (...ev) => cseqNotes(parseCSeq(cseq([[...tempo(500000), ...ev, ...END]])), {instCount: 159, startOf: c => c === 9 ? 159 : 0}).notes.map(n => n.inst);
+  assert.deepEqual(p(0, 0xB0, 32, 1, 0, 0xC0, 5, ...note(0, 0, 60, 100, 48)), [133]);
+  assert.deepEqual(p(...note(0, 9, 36, 100, 48), ...note(0, 2, 60, 100, 48)), [159, 0]);
+  // the bank's own answer: the percussion instrument has no program number, it comes after the others
+  const st = bankState({words: {}}); st.write(PJ64_RDRAM + 0x3018, Uint8Array.from(le32(K0(0x3140))));
+  const bank = readRareBank(rdramOf(st).ram, squareRom(), 0x3010);
+  assert.deepEqual([bank.startOf(9), bank.startOf(0), bank.instrument(2).soundCount], [2, 0, 2]);
+  const out = rareSequenceOfSet(seqSet([...tempo(500000), ...note(0, 9, 36, 100, 48), ...END], {bank: st}));
+  assert.deepEqual(out.res.notes.map(n => [n.inst, n.drum]), [[2, true]], "its notes are a kit's");
+});
+
+test("a rip that pins the µs of a tick plays at that speed", () => {
+  // cvt.w.s · addiu t9,zero,2000 (the word the mini sets) · sw t9,0x24(s0)
+  const words = {[PJ64_RDRAM + 0x8100]: 0x46000024, [PJ64_RDRAM + 0x8104]: 0x241907D0, [PJ64_RDRAM + 0x8108]: 0xAE190024};
+  const events = [...tempo(500000), 0, 0xC0, 0, ...note(0, 0, 60, 100, 96), ...note(96, 0, 62, 100, 96), ...END];
+  const bpm = top => rareSequenceOfSet(seqSet(events, {extra: words, top})).res.tempos.map(t => t.bpm);
+  assert.deepEqual(bpm([{offset: PJ64_RDRAM + 0x8104, bytes: Uint8Array.from(le32(0x241907D0))}]), [Math.round(6e9 / (2000 * 96)) / 100]);
+  assert.deepEqual(bpm([]), [120]);
+});
+
+// RNC method 1, one chunk: "ABC", 6 bytes from 3 back, "D". The packer's own rule for the stream: a 16-bit word is opened
+// when its first bit is written, and the literals go down between the words
+function rnc(size = 10) {
+  const out = []; let at = -1, n = 16;
+  const bits = (v, k) => { for (let i = 0; i < k; i++) { if (n === 16) { at = out.length; out.push(0, 0); n = 0; } if (v >> i & 1) out[at + (n >> 3)] |= 1 << (n & 7); n++; } };
+  const table = lens => { bits(lens.length, 5); for (const l of lens) bits(l, 4); };
+  bits(0, 2); table([0, 1, 1]); table([0, 0, 1]); table([0, 0, 0, 1]); bits(2, 16);
+  bits(1, 1); bits(1, 1); out.push(65, 66, 67); // a run of 3
+  bits(0, 1); bits(0, 1); bits(0, 1); bits(0, 2); // 3 back, 6 long
+  bits(0, 1); out.push(68);
+  let c = 0; for (const x of out) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? c >> 1 ^ 0xA001 : c >> 1; }
+  return Uint8Array.from([0x52, 0x4E, 0x43, 1, ...be32(size), ...be32(out.length), 0, 0, ...be16(c), 0, 1, ...out]);
+}
+test("RNC method 1 unpacks; a byte that is gone is seen by its checksum, not by a hole", () => {
+  const b = rnc();
+  assert.equal(new TextDecoder().decode(unpackRnc1(b)), "ABCABCABCD");
+  assert.equal(rncWhole(b), true);
+  const hurt = b.slice(); hurt[20] ^= 1; assert.equal(rncWhole(hurt), false);
+  assert.throws(() => unpackRnc1(b.subarray(0, 25)), /RNC/);
+});
+
+test("songs kept as numbered RNC files: the directory and the list of numbers in memory; a number's place in the list is its file", () => {
+  const rom = new SparseImage(), blk = rnc(), base = 0x614d08, off = [0x80, 0x180, 0x280];
+  for (const o of [off[0], off[2]]) rom.write(base + o, blk);
+  const words = {0x4000: K0(0x4100), 0x4004: 0x80, 0x4008: base, 0x4100: 3, 0x4200: 4, 0x4204: 3};
+  off.forEach((o, i) => { words[0x4104 + 4 * i] = o; words[0x4208 + 4 * i] = [1, 2, 11][i]; });
+  const t = findNumberedSongs(rdramOf(state({words})).ram, rom);
+  assert.deepEqual(t.numbers, [1, 2, 11]);
+  assert.deepEqual([t.entries[0].rom, 1 in t.entries, t.entries[2].size], [base + off[0], false, 10]);
+  rom.write(base + off[1], new Uint8Array(32).fill(7));
+  assert.equal(findNumberedSongs(rdramOf(state({words})).ram, rom), null, "one of its files is no song");
+});
+
+test("the effect the game runs is read from the running synthesizer; the crossfade leaves no dry sound at full send", async () => {
+  const words = {0xA000: K0(0xB000), 0xA004: K0(0xB000), 0xA008: 1600, 0xA00C: K0(0xA100), 0xA010: 0x01000000, 0xA100: 0, 0xA104: 800, 0xA108: 0, 0xA10C: 0x40000000};
+  const fx = findRunningFx(rdramOf(state({words})).ram);
+  assert.deepEqual([fx.sections, fx.length, fx.delays[0].output, fx.delays[0].gain], [1, 1600, 800, 0x4000]);
+  const set = seqSet([...tempo(500000), 0, 0xB0, 91, 127, 0, 0xC0, 0, ...note(0, 0, 60, 127, 96), ...END]);
+  const r = await renderN64(rareSequenceOfSet(set).res, {set, banks: [0], sampleRate: 22050, fx}), x = Object.values(r).find(v => v && v.l);
+  const peak = (a, b) => Math.max(...x.l.subarray(a, b));
+  assert.ok(peak(0, 780) < 1e-3 && peak(820, 4000) > 0.05, "nothing before the first echo: " + peak(0, 780) + " " + peak(820, 4000));
+});
+
+test("tracks left over from a longer song are not this song's", () => {
+  const long = [...note(96, 1, 40, 100, 960), ...END], img = cseq([[...tempo(500000), ...note(0, 0, 60, 100, 48), ...END], long]);
+  const cs = parseCSeq(img), song = {addr: 0x9000, cs, bytes: img, present: new Uint8Array(img.length).fill(1), size: img.length};
+  const player = valid => ({words: {0x9818: K0(0x9900), 0x9904: valid, 0x990C: 10, 0x9918: K0(0x9000 + cs.tracks[0].offset + 2), 0x991C: K0(0x9000 + cs.tracks[1].offset + 2)}});
+  const own = valid => ownTracks(rdramOf(state(player(valid))).ram, {at: 0x9800, song: 0x9000}, song).cs.tracks.filter(t => t).length;
+  assert.deepEqual([own(1), own(3)], [1, 2]);
 });

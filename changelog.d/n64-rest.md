@@ -1,0 +1,2 @@
+- Nintendo 64 games: many albums sound like the game now. The loudness of notes and fades, the echo, the drums and the pitch of some games were wrong, some songs ran at the wrong speed, and one more kind of game can be read. The songs you have are read again by themselves.
+- Library test: a Nintendo 64 album is called good only when every one of its songs was compared with the game's own sound; what cannot be compared is said.

@@ -6774,6 +6774,11 @@ name one person's albums; this repo is public).
   from it only a lost voice, a wrong pitch or speed counts, and on the Game Boy
   noise 5 dB too loud (`exactFaults`; the rest is `unsure` in the JSON). It also
   settles a jump, a gap or a mute voice: the console does it too, then it is music.
+- **Nintendo 64** has its own comparison (#3837), because a wrong song sounds as clean as the right one: every song of
+  the album, as the player mixes it, against the game's own sound code (`n64/player-check.mjs compareAlbum`, run by
+  `exact` when `NR_USF_PCM` names the program; a whole album a slice, results in `exact/n64-<album>.json`). An N64 album
+  is "good" only when every song was compared and is right (`gameFaults`). Not compared, compared with older code, or a
+  song the emulator cannot play: the verdict is `unchecked`, counted apart and listed on the page under Not tested.
 
 ### Songs an older reader read wrong (src/import/read-again.js) — 2026-12-29
 
@@ -6802,6 +6807,13 @@ Retro Player only (#3827). A kept album is read again once when its reader learn
   again. Every N64, PlayStation and SNES part with one fixed pan was twice as far out. His own pan still counts.
 - **The check.** `tools/n64/player-check.mjs` compares what the player would play with the game's own sound code
   (one rate for both; the emulator plays Nintendo's own drivers about 5 % slow, so those are compared along a stretched time).
+- **What it says and why the limits are so (#3837).** `GOOD`: like 0.7, and 0.1 more than any other song, unless the
+  game's own two are as alike; drift 60 ms + 1.5 ms a second (the SDK's player rounds a tick down to a whole µs, so the
+  game runs up to 0.15 % ahead of the written tempo); swing 6 dB, tone 9 dB, side 4 dB. The end of a song is where the
+  music ends, not the rest after it, and it lies elsewhere than the start only when it fits clearly better there. The
+  check had panned every part twice itself: it told the app's `chipPlaced` nothing of the rendered buffers.
+- **Revision 2** (`IMP_N64_REV`): every game on the SDK's sound code sounds different since #3837, so its songs are read
+  again where the stub has a lower `readRev` than the reader's answer; Nintendo's own driver answers 0, only marked.
 - **Parts named two ways.** `channelGroups` (tools/n64/notes.mjs) asks of split notes whether an instrument is a kit
   part, in the roll and in the render: a bent one-pitch instrument was "inst 4" in one, "inst 4 kit" in the other, and silent.
 
@@ -10357,8 +10369,9 @@ the plain ALCSeq at ROM, the bank an index into one B1 file of 52 / 54 banks.
   memory's song the library's own → "this game picks its songs in a way the app cannot read yet, so this song was
   left out". So is a file that sets nothing while the library is
   parked at a call that takes a number (`usesA0`: the code at the saved PC still reads a0). A set of an unknown driver
-  now makes no album instead of one song under every name. Turok (15 files, one song before) is refused: its songs
-  are RNC-packed behind the game's own cache, not read yet.
+  now makes no album instead of one song under every name.
+- **Turok** (#3837) keeps its songs as numbered files, RNC-packed: `findNumberedSongs` finds the directory and the list
+  of numbers in memory, `unpackRnc1` unpacks. A number that is not in the list plays the song in memory, as in the game.
 - **Killer Instinct Gold** had the same fault (47 files, one song). Its table is the SDK's 'S1' file, which
   `findSeqFileInRam` refused because the rip keeps one of its 48 songs whole; a trimmed song (90 % there) that reads
   with notes now counts. A song missing from ROM is the one in memory of its exact size; written silence of over
@@ -10373,7 +10386,7 @@ the plain ALCSeq at ROM, the bank an index into one B1 file of 52 / 54 banks.
   the stub gets `readRev`. Notes, tempo, length, loop note, loudness and effect verdict are new; key, title, place,
   composer, marks, annotations and lists stay. Other N64 albums are only marked.
 
-Tests: "song rows…", "no table found…", "the SDK sequence file in RAM…", "songs an older reader read wrong…" (tests/n64-rare.test.mjs, made-up songs).
+Tests: "RNC…", "songs kept as numbered…", "song rows…", "no table found…", "the SDK sequence file in RAM…", "songs an older reader read wrong…" (tests/n64-rare.test.mjs, made-up songs).
 
 ## PS1 capture v2 — glide links, slide bends, levels, programs, reverb, pan fades (2026-10-07)
 
