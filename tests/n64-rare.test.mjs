@@ -11,7 +11,7 @@ import { inflateRaw, decompress1172, is1172, parseCSeq, cseqNotes, unrollTracks,
          findRareBankFile, readRareBank, isKitInstrument, envelopeGain, renderRare, rareSequenceOfSet, ENV_FLOOR, panGains,
          findFxParams, SdkFx, SMALLROOM_FX, attachGains, parse1172, findRamSequences, miniRamSequence, findSeqFileInRam,
          miniOverrideRegs, findRareBanks, sampleDecay, attachVoiceShapes, SHAPE_LEVELS, findSeqPlayers, maskedChannels, tagSeconds, findSongRows, banksOfFile,
-         volumeSquared, mixEnvelope, voiceRate, unpackRnc1, rncWhole, findNumberedSongs, findRunningFx, ownTracks } from "../tools/n64/rare.mjs";
+         volumeSquared, mixEnvelope, rampsByFactor, voiceRate, unpackRnc1, rncWhole, findNumberedSongs, findRunningFx, ownTracks } from "../tools/n64/rare.mjs";
 import { readSmf } from "../tools/capture-diff.mjs";
 import { SparseImage, PJ64_RDRAM, rdramOf } from "../tools/n64/usf.mjs";
 import { sequenceOfSet } from "../tools/n64/capture.mjs";
@@ -840,6 +840,11 @@ test("the envelope as the synthesizer mixes it: straight lines in the volume, or
   assert.deepEqual([n, at(49), at(99), at(149), at(250), at(324), at(349)], [350, 0.5, 1, 0.75, 0.5, 0.25, 0]);
   [n, at] = run(300, true); assert.deepEqual([at(49), at(149), at(250)], [0.5, 0.63, 0.25]);
   [n, at] = run(50, false); assert.deepEqual([n, at(49), at(74)], [100, 0.5, 0.25], "half way up, and down from there");
+  const o = new Float32Array(352); mixEnvelope(env, 1000, 300, o, true, true);
+  assert.deepEqual([+o[149].toFixed(2), +o[250].toFixed(2), o[324] < 0.01], [0.5, 0.25, true], "by a factor: half way down in dB");
+  const sq = [0x46200002, 0x46200002 | 2 << 16 | 2 << 11, 0x46200002 | 4 << 16 | 4 << 11];
+  assert.equal(rampsByFactor(rdramOf(state({words: {0x8000: sq[0], 0x8008: sq[1], 0x8010: sq[2]}})).ram), true);
+  assert.equal(rampsByFactor(rdramOf(state({words: {0x8000: sq[0], 0x8100: sq[1], 0x8200: sq[2]}})).ram), false);
 });
 
 test("a sample with ratio 1 plays at the game's output rate, not at the rate its bank states; the DAC's rounding is no other rate", () => {

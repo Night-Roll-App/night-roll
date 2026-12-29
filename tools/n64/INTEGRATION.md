@@ -828,7 +828,8 @@ says otherwise, this counts.**
   sampleRate. A key plays at most 1.99996 times faster than its sample (`MAX_RATIO`).
 - *Volume*: the product below (velocity, sample, cc7, envelope) is squared by the SDK's synthesizer (env.c, `v·v >> 15`);
   Rare's later synthesizers do not square. `volumeSquared` reads which from the code in memory. The envelope's
-  ramps are straight lines in the volume that is mixed (`mixEnvelope`), not exponential. This was most of the "9–14 dB hot, varies by song".
+  ramps are straight lines in the volume that is mixed (`mixEnvelope`), but by a constant factor where the game has the older SDK code
+  (`rampsByFactor`, read from the code in memory). This was most of the "9–14 dB hot, varies by song".
 - *Effect*: `findRunningFx` reads the running ALFx; the parameter blocks (`findFxParams`) are only a fallback. A section:
   y += ff·x, then x += fb·y, the low-pass over y (pole lpfilter/0x8000), y back to the output tap. cc91 is a cross-fade:
   dry = eqpower[mix], wet = eqpower[127 − mix]; the return goes at full level into both channels.

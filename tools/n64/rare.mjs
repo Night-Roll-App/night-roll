@@ -1374,6 +1374,18 @@ export function volumeSquared(ram) {
   }
   return false;
 }
+// Does its synthesizer ramp a volume by a constant factor? The older SDK library's _getRate (env.c) takes the n-th root of
+// target ÷ volume by repeated squaring, three `mul.d f,f,f` and more close together; the later one draws a line.
+export function rampsByFactor(ram) {
+  let last = []; // kept over the gaps between runs: a rip leaves out words the game did not read
+  for (const r of ram.runs()) for (let p = (r.offset + 3) & ~3; p + 4 <= r.offset + r.length; p += 4) {
+    const w = ram.u32(p);
+    if ((w & 0xFFE0003F) >>> 0 !== 0x46200002 || (w >>> 16 & 31) !== (w >>> 11 & 31)) continue; // mul.d fd, fs, fs
+    last = last.filter(q => Math.abs(p - q) <= 0x30).concat(p);
+    if (last.length >= 3) return true;
+  }
+  return false;
+}
 export function envelopeGain(env, rate, holdSamples, out) {
   // out: Float32Array to fill (length ≥ holdSamples + release); returns samples written
   const A = Math.max(ENV_FLOOR, (env.attackVolume || 0) / 127), D = Math.max(ENV_FLOOR, (env.decayVolume || 0) / 127);
@@ -1399,18 +1411,20 @@ export function envelopeGain(env, rate, holdSamples, out) {
   for (let k = 0; k < tr && i < out.length; k++, i++) { level *= r; out[i] = level; }
   return i;
 }
-// What the game's synthesizer does with that envelope: each ramp a straight line in the volume it mixes with, the square
-// where it squares (#3837: with the exponential ramps above every attack came late and every release was over at once;
-// a harp of short notes with a 0.1 s attack was silent). envelopeGain stays for the instrument packs (tools/instruments).
-export function mixEnvelope(env, rate, holdSamples, out, squared) {
+// What the game's synthesizer does with that envelope (#3837): each ramp runs in the volume it mixes with, the square
+// where it squares; a straight line, or by a constant factor where the game has the older SDK code (rampsByFactor). With
+// the factor in the other games a harp of short notes with a 0.1 s attack was silent; with the line in these a finale
+// rang on. envelopeGain stays for the instrument packs (tools/instruments).
+export function mixEnvelope(env, rate, holdSamples, out, squared, factor = false) {
   const law = v => { const x = Math.max(0, v || 0) / 127; return squared ? x * x : x; }, A = law(env.attackVolume), D = law(env.decayVolume);
   const len = us => Math.max(0, Math.round((us || 0) / 1e6 * rate)), hold = env.decayTime == null || env.decayTime < 0 || env.decayTime === 0x7FFFFFFF;
   const ta = len(env.attackTime), td = hold ? 0 : len(env.decayTime), end = Math.min(holdSamples, out.length), tr = Math.max(1, len(env.releaseTime));
-  const at = i => i < ta ? A * (i + 1) / ta : hold ? A : i < ta + td ? A + (D - A) * (i + 1 - ta) / td : D;
+  const low = x => Math.max(ENV_FLOOR, x), ramp = (a, b, f) => factor ? low(a) * (low(b) / low(a)) ** f : a + (b - a) * f;
+  const at = i => i < ta ? ramp(0, A, (i + 1) / ta) : hold ? A : i < ta + td ? ramp(A, D, (i + 1 - ta) / td) : D;
   let i = 0;
   for (; i < end; i++) out[i] = at(i);
   const from = i ? out[i - 1] : 0;
-  for (let k = 1; k <= tr && i < out.length; k++, i++) out[i] = from * (1 - k / tr);
+  for (let k = 1; k <= tr && i < out.length; k++, i++) out[i] = ramp(from, 0, k / tr);
   return i;
 }
 
@@ -1555,7 +1569,7 @@ export function prepareRare(result, opts = {}) {
   const want = opts.banks && opts.banks.length ? opts.banks[0] : 0;
   const bank = readRareBank(ram, set.rom, (list[want] || list[0]).at);
   bank.sampleRate = voiceRate(set, bank.sampleRate);
-  const sampleRate = opts.sampleRate || bank.sampleRate, squared = volumeSquared(ram);
+  const sampleRate = opts.sampleRate || bank.sampleRate, squared = volumeSquared(ram), factor = rampsByFactor(ram);
   const groups = channelGroups(result, opts.meter || {});
   const {tempos, notes} = result;
   const endTick = Math.max(result.endTick || 0, ...notes.map(n => n.tick + n.dur));
@@ -1601,7 +1615,7 @@ export function prepareRare(result, opts = {}) {
     const i0 = Math.floor(t0 * sampleRate), iOff = Math.floor(tickSeconds(tempos, n.tick + n.dur) * sampleRate);
     const holdSamples = Math.max(1, iOff - i0);
     const envBuf = new Float32Array(holdSamples + Math.round(((env.releaseTime || 0) / 1e6) * sampleRate) + 2);
-    const len = mixEnvelope(env, sampleRate, holdSamples, envBuf, squared);
+    const len = mixEnvelope(env, sampleRate, holdSamples, envBuf, squared, factor);
     const pcm = smp.pcm, L = smp.loopEnd, loopStart = smp.loopStart;
     // volume changes under the note (n.gain: the channel volume from t ticks in) step the voice's level
     let gain = null, gi = 0, gNow = 1;
