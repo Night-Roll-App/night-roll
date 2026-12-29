@@ -141,8 +141,8 @@ test("read again by a better reader: the old verdict goes away and the album is 
   run(`songLS.setItem(IMP_CHECKS, JSON.stringify({"nes/heavy": {due: 1, tries: 2}, "nes/gone": {due: 1}}))`);
   const n = p.log.songs; await run(`impCheckRun("nes/heavy")`); assert.equal(p.log.songs, n); assert.equal(p.rec("nes/heavy"), undefined);
   run("impCheckBoot()"); assert.equal(p.rec("nes/gone"), undefined, "an album that went");
-  // the reader's own road: capture.js impReaderBackfill calls impCheckStale for a song whose sound changed
-  assert.match(readFileSync(path.join(ROOT, "src", "import", "capture.js"), "utf8"), /const quietOff = k => \{[^\n]*impCheckStale\(folderOf\(k\)\)/);
+  // the reader's own road: read-again.js calls impCheckStale for a song whose sound changed
+  assert.match(readFileSync(path.join(ROOT, "src", "import", "read-again.js"), "utf8"), /function readQuietOff\(a, k, tr\) \{[^}]*\}\n  impCheckStale\(a\.dir\);/);
 });
 test("Test this album: its line, its answer; with music on it waits and says so", async () => {
   const p = await player({"nes/good": nes(9), "nes/same": nes(4, {notes: tune(0)})}), run = s => p.app.run(s);

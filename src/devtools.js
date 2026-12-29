@@ -99,6 +99,7 @@ import * as playerFind from "./player/find.js";
 import * as playerBlind from "./player/blind.js";
 import * as importCapwork from "./import/capwork.js";
 import * as importImportCheck from "./import/import-check.js";
+import * as importReadAgain from "./import/read-again.js";
 import * as importSongCheck from "./import/song-check.js";
 import * as playerNowplaying from "./player/nowplaying.js";
 import * as playerHelpCorpus from "./player/help-corpus.js";
@@ -199,7 +200,7 @@ export function exposeGlobals() {
                      audioEngine, audioFx, audioVoices, audioTransport, audioSeam, audioCapcore,
                      audioChip, audioChipStream, audioChipPitch, audioClips, audioMetronome, audioBounce, audioLoudness, audioLevels, audioVolumeLog,
                      modelSong, modelSelection, modelNoteshape, modelPatch, modelKitGuess, modelProvenance, modelAlbumOrder, modelVersions, modelUndoPersist, modelJobs,
-                     importHub, importZip, importArchive, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, playerScopes, playerDiscover, playerLanes, playerBlindGame, playerBlind, playerFront, playerFindNicks, playerFindMatch, playerFind, importCapwork, importImportCheck, importSongCheck, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerSpace, playerListen, playerRating, playerLists, syncPublish,
+                     importHub, importZip, importArchive, importCapture, importStems, askPartWriter, uiPartTakes, playerPlayer, playerScopes, playerDiscover, playerLanes, playerBlindGame, playerBlind, playerFront, playerFindNicks, playerFindMatch, playerFind, importCapwork, importImportCheck, importReadAgain, importSongCheck, playerNowplaying, playerHelpCorpus, playerHelpPrompt, playerHelpModel, playerCloud, playerCloudState, playerCoversMatch, playerCovers, playerSpace, playerListen, playerRating, playerLists, syncPublish,
                      genDrummer, genAround, genMarch, uiAudition, uiGroups, genBassist, genAnalysis,
                      renderRoll, renderTracks, renderScore, renderScorePrint, renderInstrument, renderCof, renderCompare,
                      inputGestures, inputRecord, inputMic, inputKeyboard,

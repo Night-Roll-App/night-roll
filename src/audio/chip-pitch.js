@@ -2,7 +2,7 @@ import { S } from "../state.js";
 import { chip } from "./chip.js";
 import { chipBuffers } from "./chip.js";
 import { chipPartSrc } from "./chip.js";
-import { chipPartTrack } from "./chip.js";
+import { chipPartTrack, chipStrange } from "./chip.js";
 import { chipStopSrcs } from "./chip.js";
 import { chipActive } from "./chip.js";
 import { keepPitch } from "./clips.js";
@@ -131,7 +131,7 @@ export function chipKpOpen(mode) {
   return chip.kp;
 }
 export function chipKpChunkNames(kp, idx) { // tracks a chunk has raw for — and that would sound (chipPartSrc's own test), so a part with no roll track or an explicit synth voice costs nothing
-  const sounds = name => { const ti = kp.mode === "stream" ? S.song.tracks.findIndex(tr => (tr.name || "") === name) : chipPartTrack(name); return ti >= 0 && (!S.song.tracks[ti].voice || S.song.tracks[ti].voice === "auto"); };
+  const sounds = name => { const ti = kp.mode === "stream" && !chipStrange() ? S.song.tracks.findIndex(tr => (tr.name || "") === name) : chipPartTrack(name); return ti >= 0 && (!S.song.tracks[ti].voice || S.song.tracks[ti].voice === "auto"); };
   if (kp.mode === "stream") { const ent = chip.stream && chip.stream.cache.get(idx); return ent ? Object.keys(ent.buffers).filter(sounds) : null; }
   return Object.keys(chipBuffers()).filter(sounds);
 }

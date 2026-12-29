@@ -24,7 +24,7 @@ import { seamPassStart } from "./seam.js";
 // (tools/nsf/apu-render.mjs) — one pulse wave changing pitch instead of an
 // oscillator per note, hardware envelopes, real noise. Available while the
 // import session that captured the current draft is still open.
-export const chip = {seamNext: 0, seamArmed: false, key: null, pcm: null, pcmRate: 0, buffers: null, buffersCtx: null, lead: 0, srcs: [], pan: null, stream: null, kp: null, kind: null, loud: null, pendingLoud: null, refusedKey: null, refused: new Set(), openAt: null};
+export const chip = {seamNext: 0, seamArmed: false, key: null, pcm: null, pcmRate: 0, buffers: null, buffersCtx: null, lead: 0, srcs: [], pan: null, stream: null, kp: null, kind: null, loud: null, pendingLoud: null, refusedKey: null, refused: new Set(), openAt: null, strange: null};
 // openAt: {key, t} — when the console voice was asked for (chipRenderAuto), for the first-sound line (chipLogWait)
 // kp: the keep-pitch session (audio/chip-pitch.js chipKpOpen) — non-null only
 // while the speed is off 100% with pitch kept: {key, rate, mode, cache, srcs,
@@ -423,7 +423,29 @@ export function chipPartTrack(name) {
   const at = nm => S.song.tracks.findIndex(tr => (tr.name || "") === nm);
   let ti = at(name);
   for (const host of CHIP_PART_HOST[name] || []) { if (ti >= 0) break; ti = at(host); }
-  return ti;
+  return ti < 0 && chipStrange() ? Math.max(0, S.song.tracks.findIndex(tr => !tr.voice || tr.voice === "auto")) : ti;
+}
+// The Retro Player only: the notes on screen are an older reading of this file than the sound (a song import/read-again.js
+// has not come to, or could not read): the sound has parts no track is named for. Every part is heard then, on the first
+// track, and no old note plays on a synth voice: a listener hears the game or nothing wrong. (His iPhone, 2026-12-29: all
+// 17 parts of Mario Party's song were dropped and the old song's notes played on beeps.) A chip with a fixed channel list
+// is left out: its silent channels have no track by right. A part known to be silent does not count.
+export function chipStrange() {
+  if (!PLAYER || chip.key !== S.songKey || !S.song || !chip.kind || (CHIPS[chip.kind].channels || []).length) return false;
+  const st = chip.stream, of = st ? st.silent : chip.buffers || chip.pcm, c = chip.strange;
+  if (!of) return false;
+  if (c && c.of === of && c.song === S.song) return c.yes;
+  const names = new Set(S.song.tracks.map(tr => tr.name || "")), parts = st ? st.tracks.filter(n => !st.silent.has(n)) : Object.keys(of);
+  chip.strange = {of, song: S.song, yes: parts.some(n => !names.has(n))};
+  if (chip.strange.yes) logDebug("console voice: its parts are not this song's tracks (an older reading) — all of them play, no synth voice");
+  return chip.strange.yes;
+}
+// this part's render already sits where the console put it, left and right: a stereo render, or a mono one with its own
+// panner (chip.pan). The track's own pan from the file (CC10) is that same place, so it is not applied again (engine.js trackPanNow)
+export function chipPlaced(name) {
+  if (chip.pan && chip.pan[name] !== undefined) return true;
+  const b = chip.stream ? [...chip.stream.cache.values()].map(e => e.buffers && e.buffers[name]).find(Boolean) : (chip.buffers || chip.pcm || {})[name];
+  return !!b && (b.numberOfChannels === 2 || !!b.l);
 }
 // One rendered part's source, wired exactly as every chip source is: `rate` is
 // the speed slider's tape-style playbackRate on the raw render (the default),

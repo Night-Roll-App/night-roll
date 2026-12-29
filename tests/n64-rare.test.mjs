@@ -758,6 +758,12 @@ test("SparseImage: a chunk after the last is appended, an overlapping one still 
   assert.deepEqual(im.runs(), [{offset: 0, length: 6}, {offset: 8, length: 1}, {offset: 10, length: 1}]);
 });
 
+test("an instrument on one pitch that is bent on the way has one name in the roll and in the sound; one that is not is a kit part in both", () => {
+  const notes = slide => Array.from({length: 14}, (_, i) => ({tick: i * 48, dur: 24, midi: 60, semitone: 39, vel: 90, ch: 4, inst: 7, ...(slide ? {slide: [{t: 12, to: 2}]} : {})}));
+  for (const [slide, name] of [[true, "ch 4 inst 7"], [false, "ch 4 inst 7 kit"]])
+    assert.deepEqual([notes(slide), splitSlides(notes(slide))].map(ns => channelGroups({notes: ns}).map(g => g.name)), [[name], [name]]);
+});
+
 // Albums already on a device (#3675): stored as the old reader stored them — every song the one left in memory — with
 // a title he typed, his own note, a favorite's key. The launch's pass reads them again from the files kept on the device.
 test("songs an older reader read wrong are read again by themselves: new notes, length and loop; title, place, his notes and marks stay; once; another N64 album is only marked", async () => {
@@ -798,7 +804,7 @@ test("songs an older reader read wrong are read again by themselves: new notes, 
     assert.deepEqual([x.title, x.order, x.composer, x.mine, x.kept, x.rev], [before[i].title, i + 1, "Him", "song", true, 1]);
     assert.deepEqual(x.anns, ["his note"], "the old song's loop note goes (these do not loop), his own stays");
     assert.ok(x.secs < 5, "the length is the song's own: " + x.secs);
-    assert.equal(x.loud, null); assert.equal(x.effect, undefined, "asked again by impEffectsBackfill");
+    assert.equal(x.loud, null); assert.deepEqual(x.effect, {v: 1}, "asked again (impEffectsBackfill): the old one was about the wrong song's length");
   });
   const other = JSON.parse(await app.run(`(async () => JSON.stringify(await draftRead("albums/n64/other/a.mid")))()`));
   assert.deepEqual([other.readRev, other.tracks.length > 0, other.title], [1, true, "Other"], "only marked");

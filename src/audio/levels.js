@@ -8,7 +8,7 @@
 import { S } from "../state.js";
 import { chip } from "./chip.js";
 import { chipActive } from "./chip.js";
-import { chipPartTrack } from "./chip.js";
+import { chipPartTrack, chipStrange } from "./chip.js";
 import { updateTrackGains } from "./engine.js";
 import { logDebug } from "../hooks.js";
 import { songGainDb } from "./loudness.js";
@@ -81,7 +81,7 @@ export function applyLevels({keepGain = false, resume = false} = {}) {
     L.at = S.audio ? S.audio.currentTime : 0;
     if (resume) {
       S.levelHeard = L.gainDb === null ? null : {key: S.songKey, db: L.gainDb};
-      volumeEvent("play " + songName() + " level " + dbText(L.gainDb) + (L.targetDb > L.gainDb ? " rising to " + dbText(L.targetDb) : "") + " (" + L.src + loudText() + ")");
+      volumeEvent("play " + songName() + " level " + dbText(L.gainDb) + (L.targetDb > L.gainDb ? " rising to " + dbText(L.targetDb) : "") + " (" + L.src + loudText() + ")" + partsText());
     }
   }
   L.chipTracks = S.song ? chipSoundingTracks() : new Set();
@@ -92,6 +92,13 @@ export function applyLevels({keepGain = false, resume = false} = {}) {
 const dbText = db => db === null || db === undefined ? "unity" : (db >= 0 ? "+" : "") + db.toFixed(1) + " dB";
 const songName = () => String(S.songKey || "").split("/").slice(-2).join("/").replace(/\.mid$/, "");
 const loudText = () => chip.key === S.songKey && chip.loud ? ", song " + chip.loud.lufs + " LUFS peak " + chip.loud.peak : "";
+// the console sound's parts and how many have a track of their own: "old notes" is a song read by an older reader, played
+// whole all the same (chip.js chipStrange). It says from the record alone whether the right song sounded (#3827)
+function partsText() {
+  if (!chipActive() || !S.song) return "";
+  const names = chip.stream ? chip.stream.tracks : Object.keys(chip.buffers || chip.pcm || {}), own = new Set(S.song.tracks.map(t => t.name || ""));
+  return ", " + names.filter(n => own.has(n)).length + " of " + names.length + " parts on their tracks" + (chipStrange() ? " (old notes)" : "");
+}
 // what is known about the song changed while it plays (a louder chunk is on its way, the whole song is measured):
 // down now, up by gliding
 export function levelsRetarget(why) {

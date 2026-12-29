@@ -40,7 +40,7 @@ export function psfSong(ram, ranges, fileName) {
       // notes without instruments are not the song: refused in words the import shows (capture.js impPlainSong)
       if (!vab) throw new Error("this file has the notes but no instruments the app can read, so this song was left out");
       const result = seqNotes(seq, {vab}), dropped = dropUnheard(result, vab);
-      // an older reader took another song, another bank or other bytes for the samples: capture.js impReaderBackfill reads these again
+      // an older reader took another song, another bank or other bytes for the samples: read-again.js impReaderBackfill reads these again
       const readRev = named || dropped || (vbNote && !sep) || (fv && fv.offset !== firstVAB(ram, found.vab).offset) ? 1 : 0;
       if (f.skipped.length) w.push(`${f.skipped.length} "pQES" magic(s) that are not a SEQ/SEP skipped (${f.skipped.slice(0, 4).map(k => `0x${k.offset.toString(16)}: ${k.error}`).join("; ")})`);
       if (fv && fv.skipped.length) w.push(`${fv.skipped.length} "pBAV" magic(s) without a bank's header skipped (${fv.skipped.slice(0, 4).map(k => `0x${k.offset.toString(16)}: ${k.why}`).join("; ")})`);

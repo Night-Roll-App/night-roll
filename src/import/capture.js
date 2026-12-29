@@ -20,9 +20,9 @@ import { ghHeaders } from "../audio/chip.js";
 import { midiBase64 } from "../audio/bounce.js";
 import { chipModules } from "../audio/chip.js";
 import { CHIPS } from "../audio/chip.js";
-import { captureTrackCore, psfInflater } from "../audio/capcore.js";
+import { captureTrackCore } from "../audio/capcore.js";
 import { capWorkerCapture, capWorkerStop } from "./capwork.js";
-import { impCheckAdd, impCheckStale, impCheckSay, impCheckBad } from "./import-check.js";
+import { impCheckAdd, impCheckSay, impCheckBad } from "./import-check.js";
 import { logErrImpl as logErr } from "../ui/chrome.js";
 import { askCopyText } from "../ui/sheets.js";
 import { draftStoreKey, storageReportLine } from "../platform/storage.js";
@@ -55,7 +55,7 @@ import { setOrigin } from "../model/provenance.js";
 import { LINK_SONGS } from "../platform/base.js";
 import { serializeNotesList } from "../model/rollnotes.js";
 import { idbNsfGet } from "../platform/storage.js";
-import { loudCacheSlot, loudCacheSlotOld } from "../audio/levels.js";
+import { IMP_READ_AGAIN, IMP_READ_REV } from "./read-again.js";
 import { chipVaultFile } from "../audio/chip.js";
 import { chipExtraVault } from "../audio/chip.js";
 import { albumMetaCache } from "../model/provenance.js";
@@ -2587,182 +2587,6 @@ export async function impCreditsBackfill() {
   }
   return done;
 }
-// N64 songs read again after the reader learned their game's song table (#3675): Mario Party 2 and 3 came in as one song
-// over and over — the one left in the rip's memory. A stub without this readRev has not been looked at since; the
-// reader itself says whether a set needs it (sequenceOfSet's res.readRev: the revision that first read that kind of
-// table), so no game is named here and every other N64 album is only marked. From the chip files kept for chip audio,
-// one song a turn, never beside an import. A song read again gets its new notes, tempo, length and loop note, its
-// measured loudness is forgotten and its effect verdict asked again; its key, title, place, composer, his own marks,
-// annotations and lists stay. The stub is written last, so a song cut short is read again. → how many songs changed.
-// PlayStation songs the same way since #3698 (beeps for instruments, one tune for a whole album): there the reader
-// answers for each song (psfSong's readRev), one album can hold both kinds.
-// Game Boy songs too (#3699): the reader told every driver that all channels play, so some never started an instrument,
-// and played one speed whatever the driver set. gbsReadsAgain runs the song and says whether it heard anything else;
-// the others are only marked. Every Game Boy song's measured loudness is forgotten: the drums sound different. NES songs
-// (#3707) the same way: a driver that asks $4015 for its samples was told there are none, and cut them itself.
-export const IMP_READ_REV = 1;
-const impReadOnce = async (sess, bytes, parsed, slot, secs, stated, abort) => {
-  const w = await capWorkerCapture(sess, {bytes, fileName: "", slot, secs, stated}, () => {}, abort);
-  return w ? w.cap : captureChipTrack(sess.chip, sess.M, parsed, slot, secs, null, stated);
-};
-// one song of a one-file album for impReaderBackfill: "same" when the reader hears what it always did, else its new
-// capture. The length its file stated is not kept: a song that did not loop ends where it ended, one that did finds its
-// loop again.
-async function impReadSlotAgain(sess, tr, key, abort) {
-  const M = sess.M, bytes = tr.bytes || sess.bytes, parsed = CHIPS[sess.chip].parse(M)(bytes), was = Math.max(1, tr.secs || 75);
-  const again = await M[sess.chip === "gbs" ? "gbsReadsAgain" : "nsfReadsAgain"](parsed, tr.n, Math.min(300, was), abort);
-  if (again === null) throw new Error("stopped");
-  if (!again) return "same";
-  const read = (secs, stated) => impReadOnce(sess, bytes, parsed, tr.n, secs, stated, abort);
-  const secs = Math.max(12, Math.min(300, Math.ceil(was * 2.5 + 4))), looped = /"loop: \d/.test(songLS.getItem("ff1roll-notes-" + key) || "");
-  const cap = looped ? await read(secs, 0) : null;
-  return cap && cap.looped ? cap : read(secs, was);
-}
-// The songs of a one-file album the old reader heard nothing in (#3706): left out by the import, or by the playlist in the
-// zip, whose maker listened with the same reader. The album keeps its whole file, so they are read from it now, in the
-// Retro Player only (in the DAW a person picks the songs to capture).
-//  - A song he deleted stays deleted: its slot stays in the record's tracks, and the old reader heard it. A song a
-//    playlist leaves out on purpose was heard too. Sounds (effectOf) are not added.
-//  - Its place is its number in the file: after the nearest lower number that is there. The others keep their order.
-//  - The file names no songs: "Track 12". An import of a zip whose playlist does gives it that name (impHaveSkip, by src).
-// The stub is written before the record: cut short, the song is read once more into the same key. → how many were added.
-async function impReadLeftOut(sess, dir, slug, rec, abort) {
-  const M = sess.M, bytes = rec.bytes, parsed = CHIPS[sess.chip].parse(M)(bytes), have = new Map(), taken = new Map();
-  for (const [base, t] of Object.entries(rec.tracks)) if (!(t && (t.bytes || t.vault))) have.set(t && t.n != null ? t.n : t, base);
-  for (const k of importDraftKeys()) if (k.startsWith(dir) && k.indexOf("/", dir.length) < 0) { try { taken.set(k, JSON.parse(songLS.getItem(draftStoreKey(k)))); } catch (err) { taken.set(k, null); } }
-  const keyOf = base => dir + base + ".mid", there = [...have].filter(([, b]) => taken.get(keyOf(b))).sort((a, b) => a[0] - b[0]);
-  if (!there.length || have.size >= parsed.songs) return 0;
-  const like = taken.get(keyOf(there[0][1])), file = String(like.src || "").replace(/#\d+$/, ""), placed = there.some(([, b]) => taken.get(keyOf(b)).order > 0);
-  let added = 0;
-  for (let n = 1; n <= parsed.songs; n++) {
-    if (have.has(n)) continue;
-    const left = await M.gbsLeftOut(parsed, n, M.reconstruct, abort);
-    if (left === null || abort()) throw new Error("stopped");
-    if (!left) continue;
-    let cap = null;
-    try { cap = await impReadOnce(sess, bytes, parsed, n, 75, 0, abort); if (cap && !cap.looped) cap = await impReadOnce(sess, bytes, parsed, n, 300, 0, abort); } catch (err) { if (abort()) throw err; cap = null; }
-    if (abort()) throw new Error("stopped");
-    const effect = cap && effectOf({secs: cap.secs, looped: !!(cap.looped || cap.loopAnchor), title: ""});
-    if (!cap || effect.isEffect) continue;
-    const name = "track-" + String(n).padStart(2, "0"), src = file ? file + "#" + n : null;
-    let base = name;
-    for (let i = 2; taken.has(keyOf(base)) && !(src && taken.get(keyOf(base)) && taken.get(keyOf(base)).src === src); i++) base = name + "-" + i;
-    const key = keyOf(base), song = parseMidi(cap.bytes.buffer, {trust: true}), tracks = impDraftTracks(song);
-    const at = there.filter(([m]) => m < n).pop(), order = placed ? (at && taken.get(keyOf(at[1])).order || 0) + (n - (at ? at[0] : 0)) / (parsed.songs + 1) : 0;
-    if (cap.loopAnchor) songLS.setItem("ff1roll-notes-" + key, JSON.stringify([{b1: cap.loopAnchor[0], q1: cap.loopAnchor[1], b2: null, q2: null, text: "loop: " + cap.loopTarget[0] + "." + cap.loopTarget[1]}])); else songLS.removeItem("ff1roll-notes-" + key);
-    const doc = {savedStamp: 0, dirty: true, title: name, capture: true, notesRev: NOTES_REV, readRev: IMP_LEFT_REV, ...(order ? {order} : {}), effect: effectStub(effect), ...(src ? {src} : {}),
-      ...Object.fromEntries(["zip", "album", "composer", "creditV"].filter(f => like[f] != null).map(f => [f, like[f]])),
-      ppq: song.ppq, timesig: song.timesig || [4, 4], tempos: song.tempos, tracks};
-    if (!(await draftWriteMarked(key, doc, true))) throw new Error("no room for " + key);
-    await idbNsfPut(slug, null, {[base]: {n, secs: cap.secs}}, sess.chip);
-    if (S.impNotes) S.impNotes.add(key);
-    taken.set(key, doc); added++;
-    await yieldTask();
-  }
-  return added;
-}
-export const IMP_LEFT_REV = 2; // a Game Boy song of an album whose left-out songs were looked for; a new import writes 1, and is looked at next launch
-export const IMP_READ_AGAIN = { // chip → how its stored songs are asked. rev: the reader's own word on one song, the revision that first read its kind right, 0 = always was;
-  // again: the song's new capture, or "same"; left: the songs its import left out, to: the revision a song has after both; ready: false = an older module still in the browser's cache, asked next launch
-  usf: {ext: ".miniusf", libs: true, whole: true, rev: async (M, x, libs) => M.sequenceOfSet(M.loadUSF([x, ...Object.values(libs)])).res.readRev || 0},
-  psf: {ext: ".minipsf", ready: M => !!M.pickSEQ, rev: async (M, x, libs) => {
-    const chain = await M.loadPSFChain(x.bytes, n => { const f = M.libLookup(libs, n); if (!f) throw new Error("no library file " + n); return f.bytes; }, {name: x.name, inflate: psfInflater()});
-    const {ram, ranges} = M.assembleRam(chain);
-    return M.psfSong(ram, ranges, x.name).readRev || 0;
-  }},
-  gbs: {album: true, ready: M => !!(M.gbsReadsAgain && M.gbsLeftOut), again: impReadSlotAgain, left: impReadLeftOut, to: IMP_LEFT_REV}, // album: the songs share the album's one file
-  nsf: {album: true, ready: M => !!M.nsfReadsAgain, again: impReadSlotAgain},
-};
-export async function impReaderBackfill() {
-  const stubOf = k => { try { return JSON.parse(songLS.getItem(draftStoreKey(k)) || "null"); } catch (err) { return null; } };
-  const gbHome = "albums/" + CONSOLE_OF.gbs + "/";
-  let to = IMP_READ_REV; // the revision this album's songs end at
-  const due = d => !!d && !!d.capture && !(d.readRev >= to);
-  const busy = () => impRunning() || !!jobsFind("capture", null, true);
-  const quietOff = k => { songLS.removeItem(loudCacheSlot(k)); songLS.removeItem(loudCacheSlotOld(k)); impCheckStale(folderOf(k)); };
-  const mark = k => { const d = stubOf(k); if (due(d)) songLS.setItem(draftStoreKey(k), JSON.stringify({...d, readRev: to})); };
-  const dirs = {};
-  const homes = Object.keys(IMP_READ_AGAIN).map(c => "albums/" + CONSOLE_OF[c] + "/").concat("albums/imports/");
-  for (const k of importDraftKeys()) if (homes.some(h => k.startsWith(h)) && (to = k.startsWith(gbHome) ? IMP_LEFT_REV : IMP_READ_REV) && due(stubOf(k))) { const f = folderOf(k); (dirs[f] = dirs[f] || []).push(k); }
-  let done = 0;
-  // N64 first: there a whole album is one wrong song over and over (Mario Party), and one song says whether an album needs it.
-  // The other systems' albums take hours in a big library, and the app is open for minutes (Josh #3728).
-  const n64Home = "albums/" + CONSOLE_OF.usf + "/", late = d => d.startsWith(n64Home) ? 0 : 1;
-  for (const [dir, keys] of Object.entries(dirs).sort((a, b) => late(a[0]) - late(b[0]))) {
-    if (busy()) return done;
-    await yieldTask();
-    const slug = dir.replace(/\/$/, "").split("/").pop(), baseOf = k => k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, "");
-    let rec = null, asked = true; try { rec = await idbNsfGet(slug); } catch (err) { asked = false; }
-    const kind = rec && rec.chip, R = IMP_READ_AGAIN[kind];
-    if (PLAYER && asked && keys[0].startsWith(gbHome)) { // its game page says so (player/player.js renderGamePage)
-      const gone = S.player.noFile || (S.player.noFile = new Set());
-      if (!rec || (!rec.bytes && !Object.values(rec.tracks || {}).some(t => t && (t.bytes || t.vault)))) gone.add(dir); else gone.delete(dir);
-    }
-    if (!R || (R.libs && !rec.libs) || (R.album && !rec.tracks)) continue; // no files kept: a re-import reads it right
-    to = R.to || IMP_READ_REV;
-    let M = null; try { M = await chipModules(kind); } catch (err) { continue; } // the other systems' songs are still read
-    if (R.ready && !R.ready(M)) continue;
-    const sess = {chip: kind, M, ...(R.album ? {bytes: rec.bytes} : {}), libs: Object.fromEntries(Object.entries(rec.libs || {}).map(([name, bytes]) => [name, {name, bytes}]))};
-    const songs = keys.map(k => ({k, base: baseOf(k)})).map(x => ({...x, tr: rec.tracks && rec.tracks[x.base]})).filter(x => x.tr && (x.tr.bytes || (R.album && rec.bytes && x.tr.n)));
-    // R.whole: one song the reader can read says what kind of set this is; else each song is asked
-    let rev = null;
-    const ask = x => R.rev(M, {name: x.base + R.ext, bytes: x.tr.bytes}, sess.libs);
-    if (R.whole) for (const x of songs.slice(0, 4)) { try { rev = await ask(x); break; } catch (err) { /* the next one */ } }
-    try {
-      if (R.left && PLAYER && rec.bytes) done += await R.left(sess, keys[0].slice(0, keys[0].lastIndexOf("/") + 1), slug, rec, busy);
-      if (R.whole && !rev) { for (const x of songs) mark(x.k); continue; }
-      for (const {k, base, tr} of songs) {
-        if (busy()) return done;
-        if ((stubOf(k) || {}).readRev >= IMP_READ_REV) { mark(k); continue; } // read right already: only its album's left-out songs were due
-        if (R.again) quietOff(k); // every one of its songs sounds different now
-        else if (!R.whole) {
-          let r = 0; try { r = await ask({base, tr}); } catch (err) { r = 0; } // refused: it stays as it is
-          if (!r) { mark(k); await yieldTask(); continue; }
-          quietOff(k); // its sound is another one even where its notes are the same
-        }
-        let cap = null;
-        const fileName = base + R.ext, abort = () => busy();
-        try {
-          const w = R.again ? {cap: await R.again(sess, tr, k, abort)} : await capWorkerCapture(sess, {bytes: tr.bytes, fileName, slot: 1, secs: 0}, () => {}, abort);
-          cap = w ? w.cap : await CHIPS[kind].capture(M, await CHIPS[kind].parseAsync(M)(tr.bytes, fileName), 0, null, sess);
-        } catch (err) {
-          if (busy()) return done;
-          logDebug("read again: " + k + " kept as it was (" + (err && err.message || err) + ")");
-          mark(k); continue;
-        }
-        if (!cap || cap === "same") { mark(k); await yieldTask(); continue; }
-        const parsed = parseMidi(cap.bytes.buffer, {trust: true}), tracks = impDraftTracks(parsed);
-        const now = await draftRead(k); // as it is now: a song deleted or imported again meanwhile is left alone
-        if (busy()) return done;
-        if (!due(now)) continue;
-        if (tr.secs != null && Math.abs(cap.secs - tr.secs) < 0.005 && JSON.stringify(tracks) === JSON.stringify(now.tracks)) { mark(k); continue; }
-        // the capture's own loop note (its place is the old song's) goes; every other annotation stays
-        let anns = []; try { anns = JSON.parse(songLS.getItem("ff1roll-notes-" + k) || "[]"); } catch (err) { anns = null; }
-        if (Array.isArray(anns)) {
-          const at = anns.findIndex(n => n && /^loop: \d+(\.\d+)?$/.test(String(n.text || "")));
-          if (at >= 0) anns.splice(at, 1);
-          if (cap.loopAnchor) anns.unshift({b1: cap.loopAnchor[0], q1: cap.loopAnchor[1], b2: null, q2: null, text: "loop: " + cap.loopTarget[0] + "." + cap.loopTarget[1]});
-          if (anns.length) songLS.setItem("ff1roll-notes-" + k, JSON.stringify(anns)); else songLS.removeItem("ff1roll-notes-" + k);
-        }
-        quietOff(k); // the old slot too, still read as a fallback: it measured the wrong song
-        await idbNsfPut(slug, null, {[base]: {...tr, secs: cap.secs}}, kind);
-        const latest = await draftRead(k); // a title or a mark he changed while the files were saved stays; a deleted song stays gone
-        if (!due(latest)) continue;
-        const {effect, ...rest} = latest; // its verdict came from the wrong song's length (impEffectsBackfill gives it a new one)
-        if (!(await draftWriteMarked(k, {...rest, ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], tempos: parsed.tempos, tracks, readRev: to}, true))) return done;
-        done++;
-        if (chip.key === k) { chip.key = null; updateChipBtn(); }
-        if (S.songKey === k) { // on screen: shown now, or once it stops (impSwapDue)
-          if (S.playing || play.waiting) S.impSwap = {from: k, to: k};
-          else { const fresh = await draftRead(k); if (fresh && S.songKey === k && !S.playing) openDraftDoc(fresh, k); }
-        }
-        await yieldTask();
-      }
-    } catch (err) { logDebug("read again: " + dir + " stopped (" + (err && err.message || err) + ") — next launch goes on"); return done; }
-    finally { if (S.capWorker && S.capWorker.sess === sess) capWorkerStop(); }
-  }
-  return done;
-}
 // Songs imported before the effect verdict (Josh #1629) get it once, from what the device kept: the stub's title, its
 // loop note, and the chip file stored for chip audio (its tags: length, comment, soundtrack number; a one-file album's
 // track: the capture's length, and a playlist chose its songs when the file has more slots than the album has songs). The stub gains its effect field and nothing else changes; nothing is removed. A
@@ -2779,11 +2603,12 @@ export function impStoreHasRoom(chars) { // can localStorage take this much more
   try { localStorage.setItem(k, "x".repeat(chars)); localStorage.removeItem(k); return true; }
   catch (err) { try { localStorage.removeItem(k); } catch (e) { /* nothing written */ } return false; }
 }
-export async function impEffectsBackfill() {
+export async function impEffectsBackfill(only) { // only: one album's folder ("n64/mario-party-2"), read again a moment ago (./read-again.js)
   const dirs = {};
   const stubOf = k => { try { return JSON.parse(songLS.getItem(draftStoreKey(k)) || "null"); } catch (err) { return null; } };
   const due = d => d && d.capture && !(d.effect && d.effect.v === EFFECT_V);
   for (const k of importDraftKeys()) {
+    if (only && folderOf(k) !== only) continue;
     const d = stubOf(k);
     if (d && d.effect && typeof d.effect === "object" && !d.effect.isEffect && Object.keys(d.effect).length > 1) { // a song's verdict stored whole: its version alone
       try { songLS.setItem(draftStoreKey(k), JSON.stringify({...d, effect: effectStub(d.effect)})); } catch (err) { /* stays as it is */ }
@@ -2792,7 +2617,7 @@ export async function impEffectsBackfill() {
   }
   let done = 0, room = 0; // room: writes left before the next probe
   const tight = !impStoreHasRoom(IMP_FX_RESERVE);
-  logDebug(storageReportLine() + (tight ? " — NEARLY FULL: less than " + IMP_FX_RESERVE + " characters free" : "")); // once a launch, after the shortening above
+  if (!only || tight) logDebug(storageReportLine() + (tight ? " — NEARLY FULL: less than " + IMP_FX_RESERVE + " characters free" : "")); // once a launch, after the shortening above
   if (tight) logErr("This device's storage for the song list is nearly full. Songs still open and play; new imports and changed settings may not be kept. Nothing was removed.");
   for (const [dir, keys] of Object.entries(dirs)) {
     const slug = dir.replace(/\/$/, "").split("/").pop();

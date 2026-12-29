@@ -13,7 +13,7 @@ import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
 import { SYS_DIRS, sysText, sysWord } from "../systems.js";
 import { setInfoImpl as setInfo, drawImpl as draw, logDebugImpl as logDebug } from "../ui/chrome.js";
-import { songErrRaw, songErrLost, SONG_CANT_PLAY, SONG_NOT_LOADED } from "../session/song.js";
+import { loadSong, songErrRaw, songErrLost, SONG_CANT_PLAY, SONG_NOT_LOADED } from "../session/song.js";
 import { songTitleOfImpl as songTitleOf } from "../ask/context.js";
 import { stop, play, heardSec, outputLatencySec, albumStrip, playCancel } from "../audio/transport.js";
 import { tickToSec, secToTick } from "../midi/parse.js";
@@ -41,8 +41,9 @@ import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
 import { inboxScan, inboxNoteSet, nativeImport } from "../import/hub.js";
 import { ARCHIVE_CREDIT } from "../import/archive.js";
+import { impReaderBackfill, impReadDue, impReadFirst, impReadRoom, impReadSay, impReadTick, impReadWant } from "../import/read-again.js";
 import { impCheckTick, impCheckBoot, impCheckNow, impCheckSay, impCheckLine } from "../import/import-check.js";
-import { impScreenLeave, impPlainGame, impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impCreditsBackfill, impReaderBackfill, impFileCredit, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
+import { impScreenLeave, impPlainGame, impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impCreditsBackfill, impFileCredit, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
 import { playerHelpBuild, playerHelpSourceBlocked, playerHelpFailedLine, PLAYER_HELP_SOURCE_ANSWER, PLAYER_HELP_PLACEHOLDER, PLAYER_HELP_FOOTNOTE, PLAYER_HELP_UNAVAILABLE } from "./help-prompt.js";
 import { playerHelpStatus, playerHelpAsk, initPlayerHelpModel } from "./help-model.js";
@@ -672,8 +673,16 @@ export function playerToggle() { // play/pause: inside a run that is pause/resum
   if (!S.currentPath && S.song) return; // a song still loaded but nothing open: its album was removed, so ▶ has nothing to play
   if (play.waiting && !S.playing) { playCancel(); playerBar(); return; } // a play still waiting on the console's voice: this tap is the stop
   if (S.playing) { S.player.pausedAt = heardSec() || 0.001; S.player.posKey = S.currentPath; stop(); } // where the ear is, as ■ parks (#1921 follow-up); never 0, which means "not paused": a tap before the first sound is heard pauses too
+  else if (impReadDue(S.currentPath)) playerReadPlay(S.currentPath); // the song a start opened, not read again yet
   else { const at = S.player.pausedAt || 0; S.player.pausedAt = 0; play(at, {noCountIn: true}).catch(playerPlayFailed); } // the player has no other ▶ to say why. (pausedAt was zeroed on the pause too, so a resume restarted the song.)
   playerBar();
+}
+async function playerReadPlay(path) {
+  if (S.albumRun) { albumPlayIdx(S.albumRun.idx).catch(playerPlayFailed); return; }
+  const go = await impReadFirst(path, () => S.currentPath !== path);
+  if (S.currentPath !== path || (await loadSong(path)) === false || !go || S.currentPath !== path) return;
+  if (S.song && S.song.notesReady) await S.song.notesReady;
+  if (S.currentPath === path) play(0, {noCountIn: true}).catch(playerPlayFailed);
 }
 export function playerSetShuffle(on) {
   S.player.shuffle = !!on;
@@ -2166,7 +2175,7 @@ export function playerFolderTitle(dir) { const g = playerGames().find(x => x.loc
 // the game page's line about the test of its import: what is wrong with it, or how a test he asked for goes (Test this album)
 export function playerCheckPaint() {
   const c = S.player.checkLine; if (!c) return;
-  for (const [el, text] of [[c.el, impCheckSay(c.dir)], [c.sub, impCheckLine(c.dir)]]) { if (el.textContent !== text) el.textContent = text; el.style.display = text ? "" : "none"; }
+  for (const [el, text] of [[c.el, impCheckSay(c.dir)], [c.sub, impCheckLine(c.dir)], [c.read, impReadSay(c.dir)]]) { if (el.textContent !== text) el.textContent = text; el.style.display = text || el.classList.contains("room") ? "" : "none"; }
 }
 function renderGamePage(body, g) {
   const bar = document.createElement("div"); bar.className = "psgamebar";
@@ -2196,11 +2205,12 @@ function renderGamePage(body, g) {
   const heard = listenOf(g.all.map(([, p]) => p));
   const listen = document.createElement("span"); listen.className = "psgamelisten"; listen.id = "playergamelisten"; // ./listen.js: absent until something was heard
   if (heard.sec > 0) listen.textContent = playerListenGameLine(heard); else listen.style.display = "none";
-  const noFile = document.createElement("span"); noFile.className = "psgamelisten"; // capture.js impReaderBackfill found no game file for it
+  const noFile = document.createElement("span"); noFile.className = "psgamelisten"; // import/read-again.js found no game file for it
   if (g.local && S.player.noFile && S.player.noFile.has(g.folder)) noFile.textContent = "Import this game again to get all of its songs."; else noFile.style.display = "none";
-  const check = document.createElement("span"); check.className = "psgamecheck wrong"; check.id = "playergamecheck"; check.setAttribute("role", "status"); const checkSub = document.createElement("span"); checkSub.className = "psgamecheck"; checkSub.id = "playergametest"; checkSub.setAttribute("role", "status"); S.player.checkLine = {el: check, sub: checkSub, dir: g.local ? g.folder : ""}; // import/import-check.js: what the test of this import found; hidden for a good album
+  const check = document.createElement("span"); check.className = "psgamecheck wrong"; check.id = "playergamecheck"; check.setAttribute("role", "status"); const checkSub = document.createElement("span"); checkSub.className = "psgamecheck"; checkSub.id = "playergametest"; checkSub.setAttribute("role", "status"); const read = document.createElement("span"); read.className = "psgamecheck"; read.id = "playergameread"; read.setAttribute("role", "status"); if (g.local && impReadRoom(g.folder)) read.classList.add("room"); S.player.checkLine = {el: check, sub: checkSub, read, dir: g.local ? g.folder : ""}; // import/import-check.js: what the test of this import found; hidden for a good album
+  if (g.local) impReadWant(g.folder); // songs an older reader read wrong: this game's come next (import/read-again.js)
   playerCheckPaint();
-  side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, noFile, check, checkSub, ...[findLandedLine(g)].filter(Boolean), acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
+  side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, noFile, read, check, checkSub, ...[findLandedLine(g)].filter(Boolean), acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
   coverAltsOpen(g);
   const songs = document.createElement("div"); songs.className = "pssongs"; songs.setAttribute("role", "list");
   let nowRow = null;
@@ -3151,6 +3161,7 @@ export function initPlayer1() {
     const snap = listenSnap(playerSongLen()); listenTick(S.blind.quiet ? {...snap, playing: false} : snap); // listening time and plays (./listen.js): only while the song really rolls; a blind test's tune is a question, not a listen
     if (!S.blind.on) ratingTick(!!(S.playing || play.waiting)); // the App Store's rating prompt, after a list played to its end (./rating.js)
     listQueuePrune(); // a song taken out of the playing list leaves the run once it has stopped playing
+    impReadTick(); if (S.readAgain.run || S.readAgain.held) playerCheckPaint(); // its counts on the game's page
     impCheckTick(); // the albums that came in are tested while nothing plays (import/import-check.js)
     if (S.impSwap && !S.blind.quiet) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
     coversRetryDue(); // box art that failed with the device online tries again after a while (./covers.js)
@@ -3166,7 +3177,7 @@ export function initPlayer1() {
   // songs imported before the effect verdict get it once (capture.js impEffectsBackfill); not under a running import
   setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) { impCheckBoot(); return; } impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {})
     .then(() => impCreditsBackfill()).then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}) // then the composer credits (capture.js impCreditsBackfill: only while the song store is live)
-    .then(() => impReaderBackfill()).then(n => n && impEffectsBackfill().then(() => { if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); })).catch(() => {}).then(() => { impCheckBoot(); playerCheckPaint(); }); }), 3000); // then the N64, PlayStation and Game Boy songs an older reader read wrong (capture.js impReaderBackfill)
+    .then(() => impReaderBackfill()).then(n => n && impEffectsBackfill().then(() => { if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); })).catch(() => {}).then(() => { impCheckBoot(); playerCheckPaint(); }); }), 3000); // then the N64, PlayStation and Game Boy songs an older reader read wrong (import/read-again.js)
   // the Library opened while the song store was still opening says "Loading your library…": drawn again once it answers,
   // and when another tab of the web player changed the list
   const libRedraw = () => { if (libShown() && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
