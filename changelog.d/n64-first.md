@@ -1,0 +1,1 @@
+- Retro Player: after an update that repairs Nintendo 64 albums (Mario Party 2 and 3, Killer Instinct Gold), those are read again first, before the albums of other systems.

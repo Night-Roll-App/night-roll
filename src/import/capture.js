@@ -2685,7 +2685,10 @@ export async function impReaderBackfill() {
   const homes = Object.keys(IMP_READ_AGAIN).map(c => "albums/" + CONSOLE_OF[c] + "/").concat("albums/imports/");
   for (const k of importDraftKeys()) if (homes.some(h => k.startsWith(h)) && (to = k.startsWith(gbHome) ? IMP_LEFT_REV : IMP_READ_REV) && due(stubOf(k))) { const f = folderOf(k); (dirs[f] = dirs[f] || []).push(k); }
   let done = 0;
-  for (const [dir, keys] of Object.entries(dirs)) {
+  // N64 first: there a whole album is one wrong song over and over (Mario Party), and one song says whether an album needs it.
+  // The other systems' albums take hours in a big library, and the app is open for minutes (Josh #3728).
+  const n64Home = "albums/" + CONSOLE_OF.usf + "/", late = d => d.startsWith(n64Home) ? 0 : 1;
+  for (const [dir, keys] of Object.entries(dirs).sort((a, b) => late(a[0]) - late(b[0]))) {
     if (busy()) return done;
     await yieldTask();
     const slug = dir.replace(/\/$/, "").split("/").pop(), baseOf = k => k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, "");
