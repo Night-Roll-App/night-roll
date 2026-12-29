@@ -26,6 +26,7 @@ import { parseHD, toBank } from "./hd.mjs";
 import { parseBGM, bgmNotes } from "./bgm.mjs";
 import { parseWD, toBank as wdToBank } from "./wd.mjs";
 import { seqNotes } from "../psx/notes.mjs";
+import { tonesFor } from "../psx/vab.mjs";
 
 async function readIni(files, miniSource, inflate) {
   for (const [, entry] of files) {
@@ -48,6 +49,26 @@ async function readNamed(files, name, inflate) {
   return readPSF2File(entry.source.psf.reserved, entry, inflate);
 }
 
+// The bank a Sony set's song plays through when its psf2.ini names another: a ripper writes one line a song and can
+// name the wrong bank of the set, and then some instruments are silent. Read from the files only: the named bank lacks a
+// program the song has notes on, and exactly one other HD of the set (its BD beside it, under the same name) answers
+// every note. Anything else: the named one stays. -> {hd, bd, bank, lacks} | null
+export async function bankOfNotes(files, named, notes, inflate) {
+  const answers = b => notes.every(n => tonesFor(b, n.program, n.key).length), lacks = [...new Set(notes.map(n => n.program))].filter(p => !named.bank.programs[p]).sort((x, y) => x - y);
+  if (!lacks.length) return null;
+  const base = s => s.replace(/^.*\//, "").toLowerCase(), fit = [];
+  for (const e of files.values()) {
+    if (!/\.hd$/i.test(e.path) || base(e.path) === base(named.hd)) continue;
+    const bd = [...files.values()].find(f => f.path.toLowerCase() === e.path.toLowerCase().replace(/hd$/, "bd"));
+    if (!bd) continue;
+    let bank; try { bank = toBank(parseHD(await readPSF2File(e.source.psf.reserved, e, inflate)), await readPSF2File(bd.source.psf.reserved, bd, inflate)); } catch (err) { continue; } // no bank
+    if (answers(bank)) fit.push({hd: e.path.replace(/^.*\//, ""), bd: bd.path.replace(/^.*\//, ""), bank, lacks});
+  }
+  return fit.length === 1 ? fit[0] : null;
+}
+
+// readRev: 1 = an older reader played this song otherwise (src/import/read-again.js): a held note stopped after one pass
+// of its sample (wd.mjs, loop start), or the bank was the wrong one.
 export async function ps2Song(files, miniSource, {inflate = null} = {}) {
   const warnings = [];
   const ini = await readIni(files, miniSource, inflate);
@@ -67,14 +88,20 @@ export async function ps2Song(files, miniSource, {inflate = null} = {}) {
           bank = toBank(hd, bdBytes);
         } else warnings.push(`psf2.ini names -h=${hName} but no such file is in this image`);
       }
-      const result = seqNotes(seq, {vab: bank});
+      let result = seqNotes(seq, {vab: bank}), readRev = 0, hd = hName, bd = bName;
+      const other = bank ? await bankOfNotes(files, {hd: hName, bank}, result.notes, inflate) : null;
+      if (other) {
+        warnings.push(`bank: psf2.ini names ${hName}, but ${hName} has no program ${other.lacks.join(", ")}; ${other.hd}, the only bank of the set that answers every note, is used`);
+        ({hd, bd, bank} = other); readRev = 1;
+        result = seqNotes(parseSQ(sqBytes), {vab: bank});
+      }
       // PS2 capture v2 (tools/psx/notes.mjs makeMidi): the ini's -r/-d are
       // sq.irx's effect mode and depth — it hands them to libsd as the
       // effect mode and EVOL L/R (disassembly, NIGHT-ROLL.md "PS2 capture v2")
       const num = flag => { const v = iniArg(ini, flag); return v != null && /^-?\d+$/.test(v) ? +v : null; };
       result.ps2 = {kind: "sq", reverb: {mode: num("-r"), depth: num("-d")}};
       (result.seq.warnings || (result.seq.warnings = [])).push(...warnings);
-      return {kind: "sq", result, bank, renderable: !!bank, why: bank ? null : "no HD/BD bank in this image", warnings, source: {sq: sName, hd: hName, bd: bName}};
+      return {kind: "sq", result, bank, renderable: !!bank, why: bank ? null : "no HD/BD bank in this image", readRev, warnings, source: {sq: sName, hd, bd}};
     }
   }
   // Square Enix's own driver (see module header): a mini carrying a ".bgm"
@@ -110,7 +137,7 @@ export async function ps2Song(files, miniSource, {inflate = null} = {}) {
       const result = bgmNotes(seq, {vab: bank});
       result.ps2 = {kind: "bgm"};
       (result.seq.warnings || (result.seq.warnings = [])).push(...warnings);
-      return {kind: "bgm", result, bank, renderable: !!bank, why: bank ? null : "no WD bank in this image", warnings, source: {bgm: entry.path, wd: wdName}};
+      return {kind: "bgm", result, bank, renderable: !!bank, why: bank ? null : "no WD bank in this image", readRev: bank && result.notes.some(n => tonesFor(bank, n.program, n.key).some(t => bank.vags[t.vag].loop > 0)) ? 1 : 0, warnings, source: {bgm: entry.path, wd: wdName}};
     }
   }
   throw new Error("no PS2 sequence data found in this image — a driver Night Roll cannot read yet");

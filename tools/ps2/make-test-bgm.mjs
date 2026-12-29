@@ -88,23 +88,26 @@ function sample32() {
   return [...new Array(16).fill(0), 0x00, 0x01, ...new Array(14).fill(0)]; // block0: silent, not terminal; block1: silent, end-flagged
 }
 
-export function makeTestWD({unityByteSigned = -10, fineTuneByte = 0} = {}) {
+// loop: {adpcm: bytes, start: byte} puts a real sample under region 0, the
+// field at +8 saying where it loops (real banks: the end block says "repeat",
+// flags 3, and no block carries the start flag)
+export function makeTestWD({unityByteSigned = -10, fineTuneByte = 0, loop = null} = {}) {
   const HEADER = 0x10, PTR_TABLE = 0x20, REGION = 0x20;
   const numInstrs = 1, totalRegions = 3;
   const firstInstrPtr = PTR_TABLE + 4 * numInstrs; // right after the (1-entry) pointer table
   const sampCollOff = firstInstrPtr + totalRegions * REGION;
 
-  const region = ({firstRegion, lastRegion, sampOffset, adsr1, adsr2, fineTune, unityByte, keyHigh, atten, pan}) => [
+  const region = ({firstRegion, lastRegion, sampOffset, loopStart = 0, adsr1, adsr2, fineTune, unityByte, keyHigh, atten, pan}) => [
     (firstRegion ? 1 : 0), (lastRegion ? 2 : 0), 0, 0, // 0x00-0x03: stereo/first-last/unknown flag bytes
     ...le32(sampOffset),                              // 0x04-0x07
-    ...le32(0) /* loop start: unused here, see module header */, // 0x08-0x0B
+    ...le32(loopStart),                               // 0x08-0x0B: from the sample's own start
     ...le16(adsr1), ...le16(adsr2),                    // 0x0C-0x0F
     0, 0,                                              // 0x10-0x11: unnamed gap (VGMTrans's own field list skips straight from ADSR2 to Finetune)
     fineTune, unityByte, keyHigh, 0 /* unknown */, atten, pan, // 0x12-0x17
     0, 0, 0, 0, 0, 0, 0, 0,                            // 0x18-0x1F: padding to the region's own 0x20-byte stride
   ];
 
-  const r0 = region({firstRegion: true, lastRegion: false, sampOffset: 0, adsr1: 0x80FF, adsr2: 0x1FEE, fineTune: fineTuneByte, unityByte: i8(unityByteSigned), keyHigh: 60, atten: 127, pan: 192});
+  const r0 = region({firstRegion: true, lastRegion: false, sampOffset: loop ? 64 : 0, loopStart: loop ? loop.start : 0, adsr1: 0x80FF, adsr2: 0x1FEE, fineTune: fineTuneByte, unityByte: i8(unityByteSigned), keyHigh: 60, atten: 127, pan: 192});
   const r1 = region({firstRegion: false, lastRegion: true, sampOffset: 32, adsr1: 0x80FF, adsr2: 0x1FEE, fineTune: 0, unityByte: i8(-30), keyHigh: 90 /* forced to 0x7F by lastRegion */, atten: 100, pan: 10});
   const r2 = region({firstRegion: false, lastRegion: false, sampOffset: 32, adsr1: 0x80FF, adsr2: 0x1FEE, fineTune: 0, unityByte: i8(-30), keyHigh: 100, atten: 100, pan: 64}); // degenerate: chains off r1's forced 0x7F
 
@@ -120,7 +123,7 @@ export function makeTestWD({unityByteSigned = -10, fineTuneByte = 0} = {}) {
   [12, 13, 14, 15].forEach((o, i) => header[o] = le32(totalRegions)[i]);
 
   const ptrTable = le32(firstInstrPtr);
-  const samples = [...sample32(), ...sample32()];
+  const samples = [...sample32(), ...sample32(), ...(loop ? loop.adpcm : [])];
   const bytes = new Uint8Array([...header, ...ptrTable, ...r0, ...r1, ...r2, ...samples]);
   return bytes;
 }

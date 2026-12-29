@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { psfSong, pickSEQ } from "../tools/psx/capture.mjs";
 import { findVB, parseVAB, vagPcm } from "../tools/psx/vab.mjs";
-import { scanMagic } from "../tools/psx/psf.mjs";
+import { scanMagic, loadPSFChain, assembleRam } from "../tools/psx/psf.mjs";
 import { renderSpu } from "../tools/psx/spu-render.mjs";
 import { makeTestVAB, makeExe, makePSF, encodeAdpcm, sine } from "../tools/psx/make-test-seq.mjs";
 import { makeScriptGBS } from "../tools/gbs/make-test-gbs.mjs";
@@ -135,6 +135,30 @@ test("a file with notes and no instruments is refused in one plain sentence, and
   assert.equal(app.run(`impPlainSong("TypeError: this is undefined")`), "Couldn't read this song");
 });
 
+test("channels start with the program of their own number, as Sony's library opens a sequence", () => {
+  const seq = seqOf([60, 64]); // its one channel sets program 0: moved to channel 3, without that event
+  const none = new Uint8Array([...seq.slice(0, 15), 0, 0x93, ...seq.slice(20)]);
+  const s = psfSong(image([[0x20000, none], [0x60000, BANK.vh], [0x60000 + BANK.vh.length, BANK.vb]]), [], "t.psf");
+  assert.deepEqual(s.result.notes.map(n => [n.ch, n.program]), [[3, 3], [3, 3]]);
+  assert.equal(s.readRev, 2, "the older reader played program 0");
+});
+
+test("a rip with every sample blanked but the played ones, and its bank past the size the program states", async () => {
+  const start = BANK.vags.slice(0, 3).reduce((n, v) => n + v.length, 0), end = start + BANK.vags[3].length;
+  const vb = BANK.vb.map((x, i) => i >= start && i < end ? x : 0); // the song plays sample 4 alone
+  const parts = [[0x20000, seqOf([60, 64], 3)], [0x60000, BANK.vh], [0x30230, vb]];
+  const r = psfSong(image(parts), [], "t.psf");
+  bodyIs(r, vb); assert.match(r.result.seq.warnings.join(" "), /samples at 0x80030230.*the samples the song plays fit there/);
+  assert.throws(() => psfSong(image([...parts, [0xA0000, vb]]), [], "t.psf"), /no instruments the app can read/, "two places: nothing is guessed");
+  // the program's header still says 0x11000 bytes, the bank lies after them
+  const exe = makeExe({textStart: 0x80010000, text: image(parts).subarray(0x10000, 0x70000)}); exe.set(le32(0x11000), 0x1C);
+  const {ram, ranges} = assembleRam(await loadPSFChain(makePSF(exe, {title: "x"}), () => null, {name: "t.psf"}));
+  const s = psfSong(ram, ranges, "t.psf");
+  assert.deepEqual([notesOf(s), s.readRev], [[60, 64], 2]);
+  const full = makeExe({textStart: 0x80010000, text: image(parts).subarray(0x10000, 0x21000)}); // zeros after the stated size are padding
+  assert.equal(assembleRam(await loadPSFChain(makePSF(new Uint8Array([...full, ...new Uint8Array(4096)]), {}), () => null, {name: "t.psf"})).ranges[0].past, undefined);
+});
+
 // Albums already on a device, stored as the older reader left them (as tests/n64-rare.test.mjs does for the N64).
 test("PlayStation songs an older reader read wrong are read again by themselves; titles, order, his notes and marks stay; a song it read right is only marked", async () => {
   const app = await createApp({edition: "player", idb: makeFakeIdb()});
@@ -174,9 +198,9 @@ test("PlayStation songs an older reader read wrong are read again by themselves;
   assert.equal(gbRev(), undefined, "an older Game Boy module in the cache: asked again next time, the PlayStation songs are read");
   const [a, b, c] = await Promise.all(Object.keys(app.context.__files).map(read));
   assert.equal(a.p.length, LONG.length, "the second song of the bundle: " + a.p);
-  assert.deepEqual([a.title, a.order, a.composer, a.mine, a.rev, a.anns, a.loud], ["His second-of-three", 1, "Him", "song", 1, ["his note"], false]);
-  assert.deepEqual([b.p, b.rev, b.loud], [[33], 1, true], "read right all along: nothing of it changes");
-  assert.deepEqual([c.p, c.rev, c.title], [[33], 1, "His no-instruments"], "refused now: it stays as it was");
+  assert.deepEqual([a.title, a.order, a.composer, a.mine, a.rev, a.anns, a.loud], ["His second-of-three", 1, "Him", "song", 2, ["his note"], false]);
+  assert.deepEqual([b.p, b.rev, b.loud], [[33], 2, true], "read right all along: nothing of it changes");
+  assert.deepEqual([c.p, c.rev, c.title], [[33], 2, "His no-instruments"], "refused now: it stays as it was");
   app.run("chipModules.cache.gbs = __G");
   await app.run("impReaderBackfill()");
   assert.equal(gbRev(), 2, "the Game Boy song is asked too");

@@ -55,7 +55,7 @@ import { setOrigin } from "../model/provenance.js";
 import { LINK_SONGS } from "../platform/base.js";
 import { serializeNotesList } from "../model/rollnotes.js";
 import { idbNsfGet } from "../platform/storage.js";
-import { IMP_N64_REV, IMP_READ_AGAIN, IMP_READ_REV } from "./read-again.js";
+import { IMP_READ_AGAIN, readRevOfChip } from "./read-again.js";
 import { chipVaultFile } from "../audio/chip.js";
 import { chipExtraVault } from "../audio/chip.js";
 import { albumMetaCache } from "../model/provenance.js";
@@ -782,7 +782,7 @@ export async function impCaptureCommit(sess, n, res, api, i) {
     const userMark = draftEffectUserOf(key); // his own Song / Effect mark outlives a re-import of the same file (#1630 §3.6)
     const userComposer = draftComposerUserOf(key); // and so does his own composer text (Composer…, plan §4.5)
     impStage("write", () => draftWrite(key, {
-      savedStamp: 0, dirty: true, title: raw, capture: true, notesRev: NOTES_REV, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impAlbumStub(slug), ...(IMP_READ_AGAIN[sess.chip] ? {readRev: sess.chip === "usf" ? IMP_N64_REV : IMP_READ_REV} : {}), ...impCreditStub(sess, n), ...(userComposer != null ? {composerUser: userComposer} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
+      savedStamp: 0, dirty: true, title: raw, capture: true, notesRev: NOTES_REV, ...(order > 0 ? {order} : {}), effect: effectStub(effectOf(impEffectFacts(sess, n, raw, cap.looped || !!cap.loopAnchor, cap.secs))), ...(userMark != null ? {effectUser: userMark} : {}), ...(impSrcName(sess, n) ? {src: impSrcName(sess, n)} : {}), ...(sess.zipName ? {zip: sess.zipName} : {}), ...impAlbumStub(slug), ...(IMP_READ_AGAIN[sess.chip] ? {readRev: readRevOfChip(sess.chip)} : {}), ...impCreditStub(sess, n), ...(userComposer != null ? {composerUser: userComposer} : {}), ppq: parsed.ppq, timesig: parsed.timesig || [4, 4], // capture: read-only wherever its folder sits
       tempos: parsed.tempos,
       tracks}));
     await yieldTask();

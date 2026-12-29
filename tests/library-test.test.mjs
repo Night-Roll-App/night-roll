@@ -79,6 +79,12 @@ test("a sudden jump of the level the notes do not explain", () => {
   assert.deepEqual(ids(row(byVolume)), [], "the track's own volume says so");
   assert.deepEqual(ids(row(song({amp: (v, t) => 0.2 + 0.8 * Math.min(1, t / 40)}))), [], "a swell is no jump");
 });
+test("one note that is a recording of the whole piece is a tune; one that is held, or dies away, is not", () => {
+  const one = s => ({...s, notes: [{track: "lead", t: 0, d: 40, p: 60, v: 100}]});
+  assert.deepEqual(ids(row(one(song({amp: (v, t) => t % 1 < 0.5 ? 1 : 0.3})))), []);
+  assert.deepEqual(ids(row(one(song({amp: (v, t) => Math.exp(-t / 3)})))), ["few-notes"]);
+  assert.deepEqual(ids(row(one(song({amp: (v, t) => t < 5 ? (t % 1 < 0.5 ? 1 : 0.3) : 0})))), ["few-notes"], "a jingle and then nothing");
+});
 test("no notes, notes with no sound, sound with no notes", () => {
   assert.ok(ids(row(song({write: () => []}))).includes("no-notes"));
   assert.deepEqual(ids(row(song({mute: ["bass"]}))), ["mute-voice"]);
@@ -96,8 +102,9 @@ test("an album: one tune under every name (a rip whose songs are not told apart)
   assert.equal(albumFaults({}, fine).verdict, "good");
   const twice = fine.concat([row(song({melody: mel(0)}), {stated: 0, secs: 41})]);
   assert.equal(albumFaults({}, twice).verdict, "good", "one tune under two names is the soundtrack's own");
-  const stub = Array.from({length: 4}, () => row(song({secs: 2, write: ns => ns.slice(0, 1)}), {stated: 2, secs: 2}));
+  const stub = Array.from({length: 4}, () => row(song({secs: 2, write: ns => ns.slice(0, 1)}), {stated: 30, secs: 2}));
   assert.equal(albumFaults({}, stub).faults[0].id, "no-tune");
+  assert.equal(albumFaults({}, stub.map(r => ({...r, stated: 2.4}))).verdict, "good", "sounds of one note, as short as their files say");
   assert.equal(albumFaults({error: "x"}, []).verdict, "bad");
 });
 test("one wrong song does not make a bad album", () => {
@@ -168,6 +175,9 @@ test("a jump, a gap or a silent voice the real console has too is the music", ()
   assert.equal(cleared({id: "mute-voice"}, row, {...x, voices: [{missing: 0.9}]}), false);
   assert.equal(cleared({id: "jump"}, row, {...x, score: 50}), false);
   assert.equal(cleared({id: "clip"}, row, x), false);
+  assert.equal(cleared({id: "quiet"}, row, {...x, gainDb: 3.4, usual: 3}), true, "as quiet in the game");
+  assert.equal(cleared({id: "quiet"}, row, {...x, gainDb: 9, usual: 3}), false, "quieter than the console plays it");
+  assert.equal(cleared({id: "quiet"}, row, x), false, "no level measured");
 });
 
 // ---- Nintendo 64: held against the game's own sound code (#3837) ----

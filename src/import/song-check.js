@@ -15,7 +15,8 @@ export const LIMITS = {
   gapSec: 8,            // nothing sounds this long although notes are written there
   gapStarts: 3,         // … and this many notes begin in it (one held note that has died away is no fault)
   restSec: 30,          // nothing sounds and nothing is written this long, the end of the song apart
-  fewNotes: 2,          // a song of 15 s or more with this many notes or fewer is no tune
+  fewNotes: 2,          // a song of 15 s or more with this many notes or fewer is no tune …
+  strikes: 3,           // … unless each of them sounds like this many strikes: a recording the game keeps as one long sample
   sameSongs: 3,         // this many songs of an album with the very same notes
   sameShare: 0.25,      // and this share of the album
   lengthOver: 1.6,      // longer than the file says by this factor (and 15 s)
@@ -150,10 +151,12 @@ export function songFacts({mix, voices, notes, rate, flat = false}) {
 }
 
 // Faults the exact comparison can judge: when the console's own sound is the same there, they are the music.
-export const CHECKABLE = new Set(["jump", "gap", "mute-voice"]);
+export const CHECKABLE = new Set(["jump", "gap", "mute-voice", "quiet"]);
 export function cleared(fault, row, x, L = LIMITS) {
   if (!x || x.error || !(x.score >= L.exactScore)) return false;
   const f = row.facts, to = Math.min(x.secs || 0, row.secs);
+  // as far from the console's own level as the rest of its album (usual: their middle one): as quiet in the game
+  if (fault.id === "quiet") return Number.isFinite(x.gainDb) && Number.isFinite(x.usual) && Math.abs(x.gainDb - x.usual) <= GAME_LEVEL;
   if (fault.id === "jump") return f.jump.at + 2 <= to;
   if (fault.id === "gap") return f.gap.at + f.gap.sec <= to;
   return fault.id === "mute-voice" && !x.voices.some(v => v && v.missing > 0.2);
@@ -171,6 +174,12 @@ export function clearedByGame(fault, row) {
   return fault.id === "long" && g.heard >= row.secs - 1;
 }
 
+// One or two notes, and a whole piece in them: some PlayStation 2 songs are a recording that one note starts. It sounds
+// nearly all the time, and its level rises again and again, which a held tone, a wind or a jingle's last chord does not.
+const isRecording = (f, L) => { const e = f.env || []; let n = 0; for (let i = 1; i < e.length; i++) if (e[i] > SILENT_DB && e[i] - e[i - 1] >= 3) n++; return n >= L.strikes * f.notes && f.soundSec >= 0.8 * f.tested; };
+// The file states the very length we play, and it is a short one: a sound the ripper kept on purpose, not a stub taken for a song.
+const shortAsStated = r => r.stated > 0 && r.stated < 15 && Math.abs(r.secs - r.stated) <= 1;
+
 // What is wrong with one song. row: {title, stated (the file's own length, s), secs (the import's length), looped,
 // effect, error?, silent?, facts?}. Returns [{id, detail}] — id is one of FAULTS.
 export const songFaults = (row, L = LIMITS) => faultsOf(row, L).filter(f => !cleared(f, row, row.exact, L) && !clearedByGame(f, row));
@@ -183,7 +192,7 @@ function faultsOf(row, L) {
   if (row.silent || (f && !f.soundSec)) { add("silent", "no sound and no notes"); return out; }
   if (!f) return out;
   if (!f.notes) add("no-notes", f.soundSec + " s of sound, no note");
-  else if (f.notes <= L.fewNotes && !row.effect && row.secs >= 15) add("few-notes", f.notes + " note" + (f.notes === 1 ? "" : "s"));
+  else if (f.notes <= L.fewNotes && !row.effect && row.secs >= 15 && !isRecording(f, L)) add("few-notes", f.notes + " note" + (f.notes === 1 ? "" : "s"));
   if (f.gap.sec >= L.gapSec && f.gap.starts !== undefined && f.gap.starts >= L.gapStarts) add("gap", f.gap.sec + " s at " + f.gap.at + " s, with notes");
   else if (f.rest.sec >= L.restSec) add("gap", f.rest.sec + " s at " + f.rest.at + " s");
   const over = f.peak + songGainDb(f);
@@ -239,7 +248,7 @@ export function albumFaults(album, rows, L = LIMITS) {
   }
   // songs, and not one tune among them: one or two notes each
   const thin = done.filter(i => rows[i].facts && rows[i].facts.notes <= L.fewNotes);
-  if (done.length >= 3 && thin.length === done.length) { faults.push({id: "no-tune", detail: "every one of its " + rows.length + " songs is one or two notes", songs: thin.length}); for (const i of thin) if (!songs[i].length) songs[i].push({id: "no-tune", detail: rows[i].facts.notes + " notes"}); }
+  if (done.length >= 3 && thin.length === done.length && !thin.every(i => shortAsStated(rows[i]))) { faults.push({id: "no-tune", detail: "every one of its " + rows.length + " songs is one or two notes", songs: thin.length}); for (const i of thin) if (!songs[i].length) songs[i].push({id: "no-tune", detail: rows[i].facts.notes + " notes"}); }
   const wrong = done.filter(i => songs[i].length).length;
   const count = new Map(); for (const i of done) for (const f of songs[i]) if (f.id !== "same" && f.id !== "same-length" && f.id !== "no-tune") count.set(f.id, (count.get(f.id) || 0) + 1);
   for (const [id, n] of [...count].sort((a, b) => b[1] - a[1])) faults.push({id, songs: n, detail: ""});

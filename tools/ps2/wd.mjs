@@ -39,13 +39,13 @@
 //   identical key range, one panned each way — confirmed directly: "In
 //   Zanarkand"'s solo-piano instrument pairs pan bytes 128/255 across
 //   otherwise-identical key ranges).
-//   "Loop Start" (u32 @ 0x08) is NOT used here: real playback takes the
-//   loop point from the in-band ADPCM block flag (bit 2 of each block's
-//   flag byte) exactly like PS1's own VAG/VAB (PSXSPU.cpp's own comment:
-//   "in wd, this info is stored in the instrset" — the header field is a
-//   secondary/legacy value its own decoder doesn't actually decode from),
-//   and tools/psx/vab.mjs's decodeAdpcm() already reads that flag bit —
-//   nothing PS2-specific needed.
+//   Loop start u32 LE (0x08): bytes from the sample's own start. The driver
+//   hands it to the SPU's loop register, and the data depends on it: in every
+//   bank looked at (some 60,000 regions of eight games) a looped sample ends
+//   with "end + repeat" (flags 3) and NO block carries the start flag (4),
+//   while a one-shot ends with flags 1 and has 0 here. This reader ignored
+//   the field until 2026-12-30 (#3700) and waited for the flag: every held
+//   note of these games stopped after one pass of its sample.
 //
 // One field disagrees with VGMTrans's own conversion, found by reading real
 // data, not by assumption (CLAUDE.md "the file wins"): WD.cpp's own pan
@@ -151,6 +151,7 @@ export function parseWD(buf) {
     for (let k = 0; k < nRegions; k++) {
       const o = start + k * 0x20;
       const sampOffset = view.getUint32(o + 4, true) & 0xFFFFFFF0; // relative to the sample section's own start (confirmed: instrument 0's first region always reads 0 here, landing exactly on sampCollOff's own 16 zero bytes)
+      const loopStart = view.getUint32(o + 8, true);
       const adsr1 = view.getUint16(o + 0xC, true), adsr2 = view.getUint16(o + 0xE, true);
       const fineTuneByte = d[o + 0x12];
       // signed, not the plain unsigned byte VGMTrans's own read implies: real
@@ -188,7 +189,7 @@ export function parseWD(buf) {
 
       const cents = (FINETUNE_TABLE[fineTuneByte] - 0x10000) * FINETUNE_COEFF - 50; // -50..+50 cents across the byte's full range
       regions.push({
-        keyLow, keyHigh, sampOffset, adsr1, adsr2,
+        keyLow, keyHigh, sampOffset, loopStart, adsr1, adsr2,
         unityKey, shift: Math.round(cents * 128 / 100), // tools/psx/vab.mjs's tone.shift unit: 1/128 semitone
         vol: atten, pan: panByte & 0x7F, // see module header: real data, not VGMTrans's own >127-only formula
         degenerate: keyLow > keyHigh || keyLow > 127,
@@ -213,7 +214,7 @@ export function toBank(wd) {
       if (r.degenerate) { degenerateCount++; continue; }
       const vagIndex = vags.length;
       const size = body ? Math.max(0, body.length - r.sampOffset) : 0; // generous: decodeAdpcm() self-terminates at the real end-flagged block
-      vags.push({index: vagIndex, offset: r.sampOffset, size});
+      vags.push({index: vagIndex, offset: r.sampOffset, size, loop: r.loopStart});
       tones.push({
         min: r.keyLow, max: r.keyHigh, vag: vagIndex,
         center: r.unityKey, shift: r.shift,

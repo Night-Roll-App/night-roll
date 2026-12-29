@@ -151,7 +151,11 @@ export function buildReport({dir, out = OUT}) {
   const albums = [], causes = new Map(), errors = new Map();
   const cause = (id, album, n) => { const c = causes.get(id) || {id, albums: 0, songs: 0, examples: [], where: SUSPECT[id] || ""}; c.albums++; c.songs += n; c.examples.push([n, album]); causes.set(id, c); };
   for (const a of have) {
-    if (VOICES[a.kind]) for (const w of a.rows) if (w.key) w.exact = readJson(path.join(out, "exact", w.key + ".json"));
+    if (VOICES[a.kind]) {
+      for (const w of a.rows) if (w.key) w.exact = readJson(path.join(out, "exact", w.key + ".json"));
+      const gains = a.rows.map(w => w.exact && w.exact.gainDb).filter(Number.isFinite).sort((x, y) => x - y);
+      for (const w of a.rows) if (w.exact) w.exact.usual = gains[gains.length >> 1]; // the album's middle difference of level: a quiet song is held against it (cleared)
+    }
     const rec = a.kind === "usf" && !a.error ? readJson(gameFile(out, a.album)) : null, played = rec && rec.engine === engineOf("usf") && rec.stamp === a.stamp ? rec.rows : null;
     if (played) { const l = played.filter(q => q.say === "good").map(q => q.level).sort((p, q) => p - q); a.rows.forEach((w, i) => { if (played[i]) w.game = {...played[i], usual: l[l.length >> 1]}; }); }
     const r = albumFaults(a, a.rows), x = VOICES[a.kind] ? exactFaults(a.rows.map(w => w.exact).filter(Boolean), VOICES[a.kind]) : null;

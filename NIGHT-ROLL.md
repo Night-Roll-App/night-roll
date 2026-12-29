@@ -6764,6 +6764,10 @@ name one person's albums; this repo is public).
   sound, sound with no notes. An album is bad when a quarter of its tested songs
   are wrong (a song with only light faults counts half), or when half of the
   compared songs agree with the exact emulator under 70.
+- **What is no fault, and why (#3700).** A song of one or two notes whose sound rises again and again and hardly rests is
+  a recording kept as one long sample (`isRecording`). An album of single short sounds is right when each file states the
+  very length we play (`shortAsStated`). A quiet song is as the game plays it when it lies as far from the exact
+  emulator's level as the rest of its album (`cleared`).
 - **exact** is `import-audit.mjs`'s own comparison on songs spread over the album.
   `REFS` now has NES and Game Boy too: game-music-emu's `Nsf_Emu` / `Gbs_Emu`
   (LGPL 2.1) through tools/chip-ref/refgme.cpp, the mix and every voice in one run,
@@ -10361,6 +10365,20 @@ Checked against the games' own code in the Audio Overload SDK (a test tool outsi
 MAME's, its SPU GPL 2) with three print lines: every key-on with the RAM address its sample was uploaded from, its
 pitch, and which SEQ is opened. Known and not touched: Sony's driver rounds its ticks a second, so the console plays up
 to 4 % faster or slower than the tempo in the file; the capture keeps the file's tempo.
+
+### What the library test still found (2026-12-30, #3700)
+
+- **Square's PlayStation 2 driver: held notes stopped after one pass of their sample.** The samples repeat but carry no
+  start flag; the loop point is the u32 at +8 of the region in the bank's table (`ps2/wd.mjs` `loopStart`, `vab.mjs
+  tableLoop`). The library test had called those albums good: a note that dies early is no fault it can hear.
+- **A rip's psf2.ini can name the wrong bank** (`ps2/capture.mjs bankOfNotes`): when the named one lacks a program the
+  song plays and exactly one other bank of the set answers every note, that one is used, with a warning.
+- **Square's PlayStation driver, one sample set twice in the image**, the first half overwritten: the copy with more whole
+  samples is read (`akao.mjs wholeSamples`).
+- **Sony's sequences start channel n on program n** (`notes.mjs LIBSND_PROGRAMS`), not on program 0. PlayStation 2 is as it was.
+- **A bank past the size its program states** is loaded (`psf.mjs parseExe`); **a bank whose unplayed samples a ripper
+  blanked** is found by the samples the song plays, when they fit in one place only (`vab.mjs findPlayedVB`).
+- Read again on a device: PlayStation revision 2, PlayStation 2 revision 1, only the songs these change (`readRev`).
 
 ## N64: a song driver with one row per song (Mario Party 2 and 3, 2026-12-28, #3675)
 

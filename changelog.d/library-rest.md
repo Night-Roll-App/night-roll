@@ -1,0 +1,2 @@
+- Retro: held notes in PlayStation 2 games with Square's sound driver ring as long as they are written; they used to stop after one pass of their recording. Songs already on a device are read again by themselves.
+- Retro: a few PlayStation and PlayStation 2 songs that were refused, had silent parts or played the wrong instruments are right now.

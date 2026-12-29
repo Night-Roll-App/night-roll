@@ -46,7 +46,12 @@ import { impCheckStale } from "./import-check.js";
 // law, the effect), some at another speed or with parts that were missing. A song is read again only when the reader's
 // answer is higher than the revision it was read at; the games with Nintendo's own driver answer 0 and are only marked.
 // Revision 3 (#3863): the same for a game whose effect has a line for each side; the others answer 2 and are only marked.
-export const IMP_READ_REV = 1, IMP_N64_REV = 3;
+// PlayStation, revision 2 (#3700): a rip that keeps one sample set twice, one copy half overwritten, lost instruments; a
+// channel with notes before its first program played program 0, not its own number; a bank past the program's stated size.
+// PlayStation 2 (#3700, its first revision): every game with Square's driver lost its held notes (the loop point of a
+// sample stands in the bank's table, not in the sample), and a rip can name the wrong bank of its set.
+export const IMP_READ_REV = 1, IMP_N64_REV = 3, IMP_PSX_REV = 2;
+export const readRevOfChip = c => c === "usf" ? IMP_N64_REV : c === "psf" ? IMP_PSX_REV : IMP_READ_REV;
 const impReadOnce = async (sess, bytes, parsed, slot, secs, stated, abort) => {
   const w = await capWorkerCapture(sess, {bytes, fileName: "", slot, secs, stated}, () => {}, abort);
   return w ? w.cap : captureChipTrack(sess.chip, sess.M, parsed, slot, secs, null, stated);
@@ -111,10 +116,14 @@ export const IMP_LEFT_REV = 2; // a Game Boy song of an album whose left-out son
 export const IMP_READ_AGAIN = { // chip → how its stored songs are asked. rev: the reader's own word on one song, the revision that first read its kind right, 0 = always was;
   // again: the song's new capture, or "same"; left: the songs its import left out, to: the revision a song has after both; ready: false = an older module still in the browser's cache, asked next launch
   usf: {ext: ".miniusf", libs: true, whole: true, rev: async (M, x, libs) => M.sequenceOfSet(M.loadUSF([x, ...Object.values(libs)])).res.readRev || 0},
-  psf: {ext: ".minipsf", ready: M => !!M.pickSEQ, rev: async (M, x, libs) => {
+  psf: {ext: ".minipsf", ready: M => !!M.wholeSamples, rev: async (M, x, libs) => {
     const chain = await M.loadPSFChain(x.bytes, n => { const f = M.libLookup(libs, n); if (!f) throw new Error("no library file " + n); return f.bytes; }, {name: x.name, inflate: psfInflater()});
     const {ram, ranges} = M.assembleRam(chain);
     return M.psfSong(ram, ranges, x.name).readRev || 0;
+  }},
+  psf2: {ext: ".minipsf2", ready: M => !!M.bankOfNotes, rev: async (M, x, libs) => {
+    const chain = await M.loadPSF2Chain(x.bytes, n => { const f = M.libLookup(libs, n); if (!f) throw new Error("no library file " + n); return f.bytes; }, {name: x.name, inflate: psfInflater()});
+    return (await M.ps2Song(M.mergePSF2(chain), chain.find(s => s.name === x.name), {inflate: psfInflater()})).readRev || 0;
   }},
   gbs: {album: true, ready: M => !!(M.gbsReadsAgain && M.gbsLeftOut), again: impReadSlotAgain, left: impReadLeftOut, to: IMP_LEFT_REV}, // album: the songs share the album's one file
   nsf: {album: true, ready: M => !!M.nsfReadsAgain, again: impReadSlotAgain},
@@ -125,7 +134,7 @@ const baseOf = k => k.slice(k.lastIndexOf("/") + 1).replace(/\.mid$/i, "");
 const homes = () => Object.keys(IMP_READ_AGAIN).map(c => "albums/" + CONSOLE_OF[c] + "/").concat("albums/imports/");
 const isGb = k => k.startsWith("albums/" + CONSOLE_OF.gbs + "/");
 // the revision of a song read with today's reader; the old folder of all imports can hold an N64 album
-export const readRevOf = k => k.startsWith("albums/" + CONSOLE_OF.usf + "/") || k.startsWith("albums/imports/") ? IMP_N64_REV : IMP_READ_REV;
+export const readRevOf = k => k.startsWith("albums/imports/") ? IMP_N64_REV : readRevOfChip(Object.keys(IMP_READ_AGAIN).find(c => k.startsWith("albums/" + CONSOLE_OF[c] + "/")));
 const revTo = k => isGb(k) ? IMP_LEFT_REV : readRevOf(k); // the revision this album's songs end at
 const dueTo = (k, to) => { const d = stubOf(k); return !!d && !!d.capture && !(d.readRev >= to); };
 const readBusy = () => impRunning() || !!jobsFind("capture", null, true);
@@ -303,7 +312,7 @@ async function readOpen(dir, keys) {
   // R.whole: one song the reader can read says what kind of set this is; else each song is asked
   let rev = null;
   if (R.whole) for (const x of songs.slice(0, 4)) { try { rev = await a.ask(x.k, x.tr); break; } catch (err) { /* the next one */ } }
-  const need = R.whole ? rev || 0 : IMP_READ_REV; // the revision that first read its songs right
+  const need = R.whole ? rev || 0 : readRevOfChip(kind); // the revision that first read its songs right
   a.todo = a.all.filter(k => need && dueTo(k, readRevOf(k)) && dueTo(k, need));
   if (R.whole) for (const k of a.all) if (!a.todo.includes(k)) readMark(k, a.to); // read right already
   const its = importDraftKeys().filter(k => folderOf(k) === dir); // counted against the whole game: a second start goes on counting
@@ -326,7 +335,7 @@ async function readSong(a, k, abort) {
   if (R.again || R.whole) readQuietOff(a, k, tr); // every one of its songs sounds different now
   else if (!R.whole) {
     let rev = 0; try { rev = await a.ask(k, tr); } catch (err) { rev = 0; } // refused: it stays as it is
-    if (!rev) { readMark(k, readRevOf(k)); return "same"; }
+    if (!(rev > ((stubOf(k) || {}).readRev || 0))) { readMark(k, readRevOf(k)); return "same"; } // right already, or since it was last read
     readQuietOff(a, k, tr); // its sound is another one even where its notes are the same
   }
   let cap = null;

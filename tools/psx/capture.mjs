@@ -9,8 +9,8 @@
 // through those can change route.
 import { scanMagic } from "./psf.mjs";
 import { firstSEQ, allSEQ } from "./seq.mjs";
-import { firstVAB, allVAB, findVB, parseVAB, tonesFor, wordsNaming } from "./vab.mjs";
-import { seqNotes, findInstrDat } from "./notes.mjs";
+import { firstVAB, allVAB, findVB, findPlayedVB, parseVAB, tonesFor, wordsNaming } from "./vab.mjs";
+import { seqNotes, findInstrDat, LIBSND_PROGRAMS } from "./notes.mjs";
 import { parseAKAO, akaoNotes, pickAKAO } from "./akao.mjs";
 import { findSampleBank } from "./spu-render.mjs";
 import { pickSMDS, parseSMDS, smdsNotes, bankOrder, scanSMDS } from "./smds.mjs";
@@ -30,7 +30,7 @@ export function psfSong(ram, ranges, fileName) {
       if (seq.error) throw new Error(`SEP sequence ${pick.index} (the one that plays) does not read: ${seq.error}`);
       const fv = pickVAB(ram, found.vab, seq, named && named.bank);
       let vab = fv ? fv.vab : null;
-      const vbNote = vab ? placeVB(ram, fv, sep) : null;
+      const vbNote = vab ? placeVB(ram, fv, sep, seq) : null;
       if (vbNote && vbNote.vab) vab = vbNote.vab;
       const w = seq.warnings;
       if (pick.how) w.push("song: " + pick.how, ...pick.notes);
@@ -39,9 +39,11 @@ export function psfSong(ram, ranges, fileName) {
       if (vbNote && vbNote.none) vab = null; // the bank's samples are not in this file: other bytes are not played as if they were
       // notes without instruments are not the song: refused in words the import shows (capture.js impPlainSong)
       if (!vab) throw new Error("this file has the notes but no instruments the app can read, so this song was left out");
-      const result = seqNotes(seq, {vab}), dropped = dropUnheard(result, vab);
+      const result = seqNotes(seq, {vab, programs: LIBSND_PROGRAMS}), dropped = dropUnheard(result, vab);
       // an older reader took another song, another bank or other bytes for the samples: read-again.js impReaderBackfill reads these again
-      const readRev = named || dropped || (vbNote && !sep) || (fv && fv.offset !== firstVAB(ram, found.vab).offset) ? 1 : 0;
+      const past = (ranges || []).some(r => r.past); // psf.mjs parseExe: the bank lay past the size the file states, and the song was refused
+      const set = new Set(), asOpened = seq.events.some(e => e.type === "program" ? (set.add(e.ch), false) : e.type === "on" && e.ch > 0 && !set.has(e.ch)); // notes before their channel's first program
+      const readRev = past || asOpened ? 2 : named || dropped || (vbNote && !sep) || (fv && fv.offset !== firstVAB(ram, found.vab).offset) ? 1 : 0;
       if (f.skipped.length) w.push(`${f.skipped.length} "pQES" magic(s) that are not a SEQ/SEP skipped (${f.skipped.slice(0, 4).map(k => `0x${k.offset.toString(16)}: ${k.error}`).join("; ")})`);
       if (fv && fv.skipped.length) w.push(`${fv.skipped.length} "pBAV" magic(s) without a bank's header skipped (${fv.skipped.slice(0, 4).map(k => `0x${k.offset.toString(16)}: ${k.why}`).join("; ")})`);
       return {kind: "seq", result, renderable: true, why: null, readRev, warnings};
@@ -58,7 +60,8 @@ export function psfSong(ram, ranges, fileName) {
   if (pick.how) (result.seq.warnings || (result.seq.warnings = [])).push("song: " + pick.how);
   const bank = result.instr && result.instr.kind === "instr-dat" && table ? findSampleBank(ram, table) : null;
   const renderable = !!result.instr && !(result.instr.kind === "instr-dat" && !bank);
-  return {kind: "akao", result, table, bank, renderable, why: renderable ? null : "no instrument table or sample bank in this rip", warnings};
+  // 2: an older reader took a copy of the sample set that is half overwritten; those instruments were silent (akao.mjs)
+  return {kind: "akao", result, table, bank, renderable, readRev: result.instr && result.instr.torn ? 2 : 0, why: renderable ? null : "no instrument table or sample bank in this rip", warnings};
 }
 
 // smds: the song's block, every accepted dwds/wds bank in the image keyed by
@@ -207,6 +210,16 @@ function codeTargets(ram) {
   return {forms, loads, start};
 }
 
+// what a score plays: {program * 128 + key -> how often}
+function playedKeys(seq) {
+  const program = LIBSND_PROGRAMS.slice(), used = new Map();
+  for (const e of seq.events) {
+    if (e.type === "program") program[e.ch] = e.program;
+    else if (e.type === "on") { const k = program[e.ch] * 128 + e.key; used.set(k, (used.get(k) || 0) + 1); }
+  }
+  return used;
+}
+
 // Which of several banks the song plays through: the one the bundle names; the
 // one whose header's address stands in the image right before its samples'
 // (the rip's own parameters); else the first, unless another answers clearly
@@ -221,11 +234,7 @@ function pickVAB(ram, offsets, seq, bundle) {
   if (bundle != null) return as(all.find(b => b.offset === bundle));
   const stated = all.filter(b => (findVB(ram, b.offset, b.vab) || {}).how === "stated");
   if (stated.length === 1) return as(stated[0]);
-  const program = new Array(16).fill(0), used = new Map();
-  for (const e of seq.events) {
-    if (e.type === "program") program[e.ch] = e.program;
-    else if (e.type === "on") { const k = program[e.ch] * 128 + e.key; used.set(k, (used.get(k) || 0) + 1); }
-  }
+  const used = playedKeys(seq);
   let total = 0; for (const n of used.values()) total += n;
   const answers = b => { let n = 0; for (const [k, c] of used) if (tonesFor(b.vab, k >> 7, k & 127).length) n += c; return n; };
   let best = as(first), most = answers(first);
@@ -237,8 +246,13 @@ function pickVAB(ram, offsets, seq, bundle) {
 // {vab | null (keep the header's own), none, warning} | null when they follow
 // the header. Nothing in the image fits: a SEP keeps reading after the header,
 // as it always did (named); for a SEQ `none` says the samples are not here.
-function placeVB(ram, fv, sep) {
-  const r = findVB(ram, fv.offset, fv.vab);
+function placeVB(ram, fv, sep, seq) {
+  let r = findVB(ram, fv.offset, fv.vab);
+  if (!r) { // a ripper's tool blanks the samples a song never plays: then only those it does play can say where they are
+    const vags = new Set(); for (const k of playedKeys(seq).keys()) for (const t of tonesFor(fv.vab, k >> 7, k & 127)) vags.add(t.vag);
+    const at = findPlayedVB(ram, [...vags].map(i => fv.vab.vags[i]).filter(v => v && v.size));
+    if (at != null) r = {offset: at, how: "the samples the song plays"};
+  }
   if (r && r.adjacent) return null;
   const need = fv.vab.vags.reduce((s, v) => s + (v ? v.size : 0), 0);
   if (!r) return {vab: null, none: !sep && need > 0, warning: `bank at ${hex(fv.offset)}: no sample body in the image fits its sample table${sep ? "; read from after the header" : ""}`};
