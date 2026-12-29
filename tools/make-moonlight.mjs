@@ -10,9 +10,7 @@
 // tied on, "+" sounds together. M (melody) and B (bass): pitch/beats, "." a rest, "~" tied into the next bar's same note.
 // A second bass voice stands behind ";". Where the print gives a triplet note a quarter's stem of its own (bars 28-31,
 // 37-40), the melody has it too, at that length.
-import { writeFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { PPQ, midi, writeMidi, writeStarter } from "./starter-midi.mjs";
 
 const G4 = "./3 G#4/.75 G#4/.25";
 const BARS = [
@@ -89,8 +87,7 @@ const BARS = [
 
 // ---- the MIDI file: 480 ticks a quarter, 4/4 at 54 (the print is alla breve, Adagio sostenuto), every note let go 16
 // ticks early so a repeated note is heard again; the loudness of each track is ours, no edition has one ----
-const PPQ = 480, GAP = 16, STEP = {C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11};
-const midi = s => { const m = /^([A-G])(#{0,2})(\d)$/.exec(s); if (!m) throw new Error("not a pitch: " + s); return 12 * (+m[3] + 1) + STEP[m[1]] + m[2].length; };
+const GAP = 16;
 
 export function moonlightTracks() {
   const triplets = [], melody = [], bass = [];
@@ -127,23 +124,9 @@ export function moonlightTracks() {
   return [["triplets", triplets, 48], ["melody", melody, 70], ["bass", bass, 56]];
 }
 
-export function moonlightMidi() {
-  const vlq = n => { const out = [n & 127]; while (n >>= 7) out.unshift(n & 127 | 128); return out; };
-  const track = bytes => [0x4d, 0x54, 0x72, 0x6b, ...[24, 16, 8, 0].map(s => bytes.length >> s & 255), ...bytes];
-  const name = s => [0, 0xff, 3, s.length, ...Buffer.from(s)], END = [0, 0xff, 0x2f, 0];
-  const usq = Math.round(60e6 / 54);
-  const chunks = [track([...name("tempo"), 0, 0xff, 0x51, 3, usq >> 16, usq >> 8 & 255, usq & 255, 0, 0xff, 0x58, 4, 4, 2, 24, 8, ...END])];
-  for (const [title, notes, vel] of moonlightTracks()) {
-    const ev = notes.flatMap(n => [[n.t, 1, n.p], [n.t + n.d - GAP, 0, n.p]]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
-    let last = 0;
-    chunks.push(track([...name(title), ...ev.flatMap(([t, on, p]) => { const d = t - last; last = t; return [...vlq(d), on ? 0x90 : 0x80, p, on ? vel : 0]; }), ...END]));
-  }
-  return Buffer.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, chunks.length, PPQ >> 8, PPQ & 255, ...chunks.flat()]);
-}
+export const moonlightMidi = () => writeMidi({
+  meta: [4, 2, 24, 8], usq: Math.round(60e6 / 54),
+  tracks: moonlightTracks().map(([name, notes, v]) => [name, notes.map(n => ({t: n.t, d: n.d - GAP, p: n.p, v}))]),
+});
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const out = process.argv[2] || path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), "albums/starters/moonlight-sonata-1.mid");
-  const b = moonlightMidi();
-  writeFileSync(out, b);
-  console.log(out + ": " + b.length + " bytes");
-}
+writeStarter(import.meta.url, "moonlight-sonata-1", moonlightMidi);

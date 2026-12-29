@@ -89,7 +89,7 @@
   {"at":[69,1],"to":[69,3],"type":"chord","chord":"Am/D"},
   {"at":[70,1],"to":[70,3],"type":"chord","chord":"D7"},
   {"at":[71,1],"to":[78,3],"type":"section","label":"Second ending — D minor"},
-  {"at":[71,1],"text":"Same eight-bar shape as 32–39, but the bass stays on E for five bars and every F# becomes F natural: the piece ends in D minor."},
+  {"at":[71,1],"text":"Same eight-bar shape as 32–39, but the bass stays on E for six bars and every F# becomes F natural: the piece ends in D minor."},
   {"at":[71,1],"to":[71,3],"type":"chord","chord":"Em","note":"ii — as bar 32"},
   {"at":[72,1],"to":[72,3],"type":"chord","chord":"Dm/E","note":"bar 33 had F#m; here D minor with F natural, over the E"},
   {"at":[73,1],"to":[73,3],"type":"chord","chord":"Fmaj7/E","note":"F A C over the E, which sits a major seventh below the F"},
