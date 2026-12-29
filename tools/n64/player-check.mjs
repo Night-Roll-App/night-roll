@@ -1,0 +1,181 @@
+// tools/n64/player-check.mjs <album.zip | folder of zips> [--only a,b] [--songs 0] [--secs 120] [--out file.json] [--list]
+// Compares what the Retro Player puts out for an N64 song with what the game's own sound code puts out, start to end.
+//
+// Every earlier check stopped short of that: the library test measures the render before the player's graph, the notes
+// check compared the capture alone. A part the player drops, a pan applied twice or a wrong song passes both (#3827).
+//
+//   ours    the file goes through the app's own import (tools/library-test.mjs openApp), its render through the app's own
+//           rules for which part sounds, on which track, panned how and at what gain (chipPartTrack, trackPanNow,
+//           songGainDb) — in memory; nothing is played.
+//   theirs  a program outside this repo runs the game's code: NR_USF_PCM=<program>, called as
+//           <program> <seconds> <out.s16> <flags> <section files…>, prints the sample rate. lazyusf2 does (it holds
+//           GPL-2 code, so it stays outside). Flags: c = _enablecompare, f = _enableFIFOfull, l = low-level sound.
+//
+// One line a song: like (0..1, the notes over time: both spectra in semitones), other (the best of the album's other
+// songs), drift (ms the two run apart by the end), level (dB, ours before the song gain; the emulator's own scale is
+// about 6 dB below), swing (how far the level difference moves within the song), tone (dB, the colour of the sound:
+// octave bands), side (dB, left against right), lost (rendered parts that no track of the song plays).
+import "../vm-flag.mjs";
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, statSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { openApp, zipFiles } from "../library-test.mjs";
+import { RUNNERS } from "../chip-worker.mjs";
+import { spread } from "../../src/import/song-check.js";
+import { loudMeter, songGainDb } from "../../src/audio/loudness.js";
+
+const RATE = 32000, N = 8192, HOP = 2048, BANDS = 84, LOW = 32.7;
+export const GOOD = {like: 0.7, lead: 0.1, twin: 0.95, drift: 60, swing: 6, tone: 9, side: 4}; // a song outside any of these is named
+
+// ---- the picture of a sound: per hop the strength of each semitone, its level, left and right
+function fft(re, im) {
+  for (let i = 1, j = 0; i < N; i++) { let b = N >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (let len = 2; len <= N; len <<= 1) {
+    const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a), h = len >> 1;
+    for (let i = 0; i < N; i += len) for (let k = 0, c = 1, s = 0; k < h; k++) {
+      const p = i + k, q = p + h, x = re[q] * c - im[q] * s, y = re[q] * s + im[q] * c;
+      re[q] = re[p] - x; im[q] = im[p] - y; re[p] += x; im[p] += y;
+      const n = c * wr - s * wi; s = c * wi + s * wr; c = n;
+    }
+  }
+}
+const WIN = Float64Array.from({length: N}, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+export function picture(L, R, rate) {
+  const band = new Int16Array(N / 2).map((_, k) => { const m = k ? Math.round(12 * Math.log2(k * rate / N / LOW)) : -1; return m >= 0 && m < BANDS ? m : -1; });
+  const rows = [], el = [], er = [];
+  for (let at = 0; at + N <= L.length; at += HOP) {
+    const re = new Float64Array(N), im = new Float64Array(N), b = new Float64Array(BANDS);
+    let l = 0, r = 0;
+    for (let i = 0; i < N; i++) { re[i] = L[at + i] * WIN[i]; im[i] = R[at + i] * WIN[i]; }
+    for (let i = 0; i < HOP; i++) { l += L[at + i] ** 2; r += R[at + i] ** 2; }
+    fft(re, im);
+    for (let k = 1; k < N / 2; k++) if (band[k] >= 0) b[band[k]] += re[k] ** 2 + im[k] ** 2 + re[N - k] ** 2 + im[N - k] ** 2; // |left|² + |right|²
+    rows.push(b); el.push(l / HOP); er.push(r / HOP);
+  }
+  return {rows, l: el, r: er, hop: HOP / rate, env: envelope(L, R, rate)};
+}
+function envelope(L, R, rate) { // attacks, every 5 ms: for the time between the two
+  const w = Math.round(rate / 200), out = [];
+  let was = 0;
+  for (let at = 0; at + w <= L.length; at += w) { let e = 0; for (let i = 0; i < w; i++) e += L[at + i] ** 2 + R[at + i] ** 2; e = Math.sqrt(e / w); out.push(Math.max(0, e - was)); was = e; }
+  return out;
+}
+const flat = row => { const v = Array.from(row, x => Math.sqrt(x)); let m = 0; for (const x of v) m += x; m /= v.length; return v.map(x => x - m); };
+export function likeness(a, b, lag, from = 0, to = Infinity) { // lag: hops b is late
+  let xy = 0, xx = 0, yy = 0;
+  a.flat = a.flat || a.rows.map(flat); b.flat = b.flat || b.rows.map(flat);
+  for (let i = from; i < Math.min(to, a.rows.length); i++) { const u = a.flat[i], v = b.flat[i + lag]; if (!v) continue; for (let k = 0; k < BANDS; k++) { xy += u[k] * v[k]; xx += u[k] ** 2; yy += v[k] ** 2; } }
+  return xx && yy ? xy / Math.sqrt(xx * yy) : 0;
+}
+export function bestLag(a, b, lo = -8, hi = 60) { let best = -1, at = 0; for (let lag = lo; lag <= hi; lag++) { const c = likeness(a, b, lag, 0, 400); if (c > best) { best = c; at = lag; } } return {lag: at, like: likeness(a, b, at)}; }
+function attackLag(a, b, from, to, about, reach) { // ×5 ms, around `about`
+  let best = -1, at = about;
+  for (let lag = about - reach; lag <= about + reach; lag++) { let xy = 0, xx = 0, yy = 0; for (let i = from; i < to; i++) { const u = a[i], v = b[i + lag]; if (u === undefined || v === undefined) continue; xy += u * v; xx += u * u; yy += v * v; } const c = xx && yy ? xy / Math.sqrt(xx * yy) : 0; if (c > best) { best = c; at = lag; } }
+  return at;
+}
+const dB = x => x > 0 ? 10 * Math.log10(x) : -Infinity, sum = a => a.reduce((x, y) => x + y, 0), mid = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+export function compare(ours, game) {
+  const {lag, like} = bestLag(ours, game), n = Math.min(ours.rows.length, game.rows.length - lag), from = Math.max(0, -lag);
+  const o = i => ours.l[i] + ours.r[i], g = i => game.l[i + lag] + game.r[i + lag];
+  let eo = 0, eg = 0; for (let i = from; i < n; i++) { eo += o(i); eg += g(i); }
+  // the level second by second, where the game is within 25 dB of its own average
+  const step = Math.round(1 / ours.hop), diffs = [];
+  for (let i = from; i + step <= n; i += step) { let a = 0, b = 0; for (let j = i; j < i + step; j++) { a += o(j); b += g(j); } if (dB(b / step) > dB(eg / (n - from)) - 25) diffs.push(dB(a + 1e-12) - dB(b + 1e-12)); }
+  const m = diffs.length ? mid(diffs) : 0, off = diffs.map(d => Math.abs(d - m)).sort((x, y) => x - y);
+  // its colour: seven octaves, each against the whole
+  const oct = (p, s, lagged) => { const t = new Float64Array(7); for (let i = from; i < n; i++) { const r = p.rows[i + (lagged ? lag : 0)]; for (let k = 0; k < BANDS; k++) t[Math.floor(k / 12)] += r[k]; } const all = sum([...t]); return [...t].map(x => dB(x / all)); };
+  const A = oct(ours, 0, false), B = oct(game, 0, true), tones = A.map((x, i) => Math.max(x, B[i]) > -25 ? Math.abs(x - B[i]) : 0);
+  const bal = (p, l) => { let a = 0, b = 0; for (let i = from; i < n; i++) { a += p.l[i + l]; b += p.r[i + l]; } return dB(a) - dB(b); };
+  const five = ours.hop / 0.005, w = Math.min(3000, Math.floor(ours.env.length / 2)), start = Math.max(0, Math.round(from * five)), about = Math.round(lag * five);
+  const l0 = attackLag(ours.env, game.env, start, start + w, about, 20), rows = Math.round(w / five), tail = Math.max(from, n - rows);
+  let end = lag, best = -1; for (let k = lag - 16; k <= lag + 16; k++) { const c = likeness(ours, game, k, tail, n); if (c > best) { best = c; end = k; } } // where the end fits, to a hop; its attacks say it finer
+  const l1 = attackLag(ours.env, game.env, Math.max(start, Math.round(n * five) - w), Math.round(n * five), l0 + Math.round((end - lag) * five), 12);
+  return {like, lag: +(lag * ours.hop).toFixed(2), drift: (l1 - l0) * 5, level: dB(eo) - dB(eg), swing: off.length ? off[Math.floor(off.length * 0.9)] : 0, tone: Math.max(...tones), side: Math.abs(bal(ours, 0) - bal(game, lag)), heard: n * ours.hop};
+}
+
+// ---- ours: the song as the player mixes it. app: the vm; r: impCaptureRun's answer; a part no track plays is not heard
+export async function playerMix(app, M, {bytes, libs, slot, tracks, secs}) {
+  const run = RUNNERS.usf, res = await run.run(M, run.parse(M)(bytes, libs), slot, secs, () => {}), st = run.stream(M, res, {sampleRate: RATE});
+  const names = st.tracks, C = app.context;
+  C.__names = names; C.__tracks = tracks;
+  const how = JSON.parse(app.run(`(() => { S.song = {tracks: __tracks}; const at = __names.map(n => chipPartTrack(n)); S.levels = {console: 1, synth: 1, chipTracks: new Set(at.filter(i => i >= 0))}; return JSON.stringify(at.map(i => i < 0 ? null : {ti: i, pan: (typeof trackPanNow === "function" ? trackPanNow : trackPan)(i)})); })()`));
+  const len = Math.min(st.frames, Math.round((secs + (st.leadSec || 0)) * RATE)), L = new Float32Array(len), R = new Float32Array(len), lost = new Set(), heard = new Set(), all = loudMeter(RATE);
+  for (let at = 0; at < len;) {
+    const n = Math.min(RATE, len - at), got = st.render(n), wl = new Float32Array(n), wr = new Float32Array(n);
+    names.forEach((name, i) => {
+      const x = got[name]; if (!x) return;
+      const l = x.l || x, r = x.r || x, g = x.l ? 1 : Math.SQRT1_2, h = how[i];
+      let any = 0; for (let k = 0; k < n; k += 13) any = Math.max(any, Math.abs(l[k]), Math.abs(r[k]));
+      if (any > 1e-4) (h ? heard : lost).add(name);
+      for (let k = 0; k < n; k++) { wl[k] += l[k] * g; wr[k] += r[k] * g; }
+      if (!h) return;
+      const p = h.pan, c = Math.cos((p <= 0 ? p + 1 : p) * Math.PI / 2), s = Math.sin((p <= 0 ? p + 1 : p) * Math.PI / 2); // StereoPanner over a stereo source
+      for (let k = 0; k < n; k++) { const a = l[k] * g, b = r[k] * g; if (p <= 0) { L[at + k] += a + b * c; R[at + k] += b * s; } else { L[at + k] += a * c; R[at + k] += b + a * s; } }
+    });
+    all.push(wl, wr); at += n; // the level the player measures: every rendered part, whether it plays or not
+  }
+  const m = all.result(), out = loudMeter(RATE); out.push(L, R);
+  return {L, R, lost: [...lost], heard: [...heard], song: m, gain: songGainDb(m), out: +(out.result().lufs + songGainDb(m)).toFixed(1)};
+}
+
+// ---- theirs
+const sections = b => { const d = Buffer.from(b.buffer, b.byteOffset, b.byteLength); return d.subarray(16, 16 + d.readUInt32LE(4)); };
+export function gameSound(prog, dir, {bytes, libs, secs, tags}) {
+  const files = [...Object.values(libs), bytes].map((b, i) => { const f = path.join(dir, "s" + i); writeFileSync(f, sections(b)); return f; }), out = path.join(dir, "o.s16");
+  const has = k => Object.keys(tags || {}).some(t => t.toLowerCase() === k && tags[t] !== "0"), flags = "-" + (has("_enablecompare") ? "c" : "") + (has("_enablefifofull") ? "f" : "") + (process.env.NR_USF_LOW ? "l" : "");
+  const rate = +execFileSync(prog, [String(secs), out, flags, ...files], {stdio: ["ignore", "pipe", "ignore"], timeout: 180000}).toString().trim() || 0, b = readFileSync(out), n = b.length >> 2, L = new Float32Array(n), R = new Float32Array(n);
+  for (let i = 0; i < n; i++) { L[i] = b.readInt16LE(i * 4) / 32768; R[i] = b.readInt16LE(i * 4 + 2) / 32768; }
+  return {L, R, rate};
+}
+export function verdict(r) {
+  if (r.error) return "refused";
+  const bad = [];
+  if (r.lost.length) bad.push(r.lost.length + " of " + (r.lost.length + r.parts) + " parts not played");
+  if (r.like < GOOD.like) bad.push("not the same music");
+  if (r.other > r.like - GOOD.lead) bad.push("as much like " + r.otherAt);
+  if (Math.abs(r.drift) > GOOD.drift) bad.push("runs apart");
+  if (r.swing > GOOD.swing) bad.push("loudness moves differently");
+  if (r.tone > GOOD.tone) bad.push("other colour of sound");
+  if (r.side > GOOD.side) bad.push("left and right differ");
+  return bad.join(", ") || "good";
+}
+
+async function main() {
+  const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf("--" + k); return i < 0 ? d : args[i + 1]; };
+  const prog = process.env.NR_USF_PCM, at = args[0], max = +opt("secs", 120), some = +opt("songs", 0), only = (opt("only", "") || "").split(",").filter(Boolean);
+  if (!at || !prog) { console.log("usage: NR_USF_PCM=<program> node tools/n64/player-check.mjs <album.zip | folder> [--only a,b] [--songs n] [--secs s] [--out file.json] [--list]"); process.exit(2); }
+  const zips = (statSync(at).isDirectory() ? readdirSync(at).filter(f => /\.zip$/i.test(f)).sort().map(f => path.join(at, f)) : [at]).filter(f => !only.length || only.includes(path.basename(f).replace(/\.zip$/i, "")));
+  const app = await openApp(), dir = mkdtempSync(path.join(tmpdir(), "nr-usf-")), all = [];
+  try {
+    for (const z of zips) {
+      const name = path.basename(z).replace(/\.zip$/i, ""), albums = await app.albumsOf(await zipFiles(z));
+      for (let i = 0; i < albums.length; i++) {
+        if (albums[i].kind !== "usf") continue;
+        const o = await app.open(i), M = o.sess.M, pick = some ? spread(o.list.length, some) : [...o.list.keys()], rows = [], pics = [];
+        for (const j of pick) {
+          const e = o.list[j], row = o.sess.rows[e.n], bytes = row.bytes, r = {album: name, n: j + 1, title: e.title};
+          rows.push(r);
+          try {
+            app.app.context.__n = e.n;
+            const cap = await app.app.run("impCaptureRun(S.nsfSess, __n)");
+            if (!cap) throw new Error("silent");
+            const secs = Math.max(1, Math.min(max, cap.cap.secs)), mix = await playerMix(app.app, M, {bytes, libs: o.libs, slot: 1, tracks: cap.tracks, secs});
+            const u = M.parseUSF(bytes), game = gameSound(prog, dir, {bytes, libs: o.libs, secs: secs + 4, tags: {...Object.assign({}, ...Object.values(o.libs).map(b => M.parseUSF(b).tags)), ...u.tags}});
+            const a = picture(mix.L, mix.R, RATE), b = picture(game.L, game.R, game.rate);
+            pics.push({r, a, b});
+            Object.assign(r, {secs: +secs.toFixed(1), parts: mix.heard.length, lost: mix.lost, song: mix.song.lufs, gain: +mix.gain.toFixed(1), out: mix.out, silent: !game.L.some(x => Math.abs(x) > 1e-3)}, compare(a, b));
+          } catch (err) { r.error = String(err && err.message || err).slice(0, 200); }
+        }
+        for (const p of pics) { p.r.other = 0; for (const q of pics) if (q !== p) { const c = bestLag(p.a, q.b, -8, 40).like; if (c > p.r.other && !(p.r.twins || []).includes(q.r.title) && c > p.r.like - GOOD.lead && bestLag(p.b, q.b, -40, 40).like > GOOD.twin) { (p.r.twins = p.r.twins || []).push(q.r.title); continue; } /* the game has this tune twice */ if (c > p.r.other) { p.r.other = c; p.r.otherAt = q.r.title; } } }
+        const f = (x, d = 1) => Number.isFinite(x) ? x.toFixed(d) : "-";
+        for (const r of rows) { r.say = r.silent ? "the game's code gave no sound here" : verdict(r); if (args.includes("--list") || r.say !== "good") console.log(`${name} ${r.n} ${r.title}: ${r.say}` + (r.error ? " (" + r.error + ")" : ` | like ${f(r.like, 2)} other ${f(r.other, 2)} drift ${r.drift} ms level ${f(r.level)} swing ${f(r.swing)} tone ${f(r.tone)} side ${f(r.side)} parts ${r.parts} lost ${r.lost.length} | song ${r.song} LUFS gain ${r.gain} plays at ${r.out}`)); }
+        const ok = rows.filter(r => r.say === "good").length;
+        console.log(`${name}: ${rows.length} of ${o.list.length} songs compared, ${ok} good, ${rows.length - ok} not`);
+        all.push(...rows);
+      }
+    }
+  } finally { rmSync(dir, {recursive: true, force: true}); }
+  if (opt("out")) writeFileSync(opt("out"), JSON.stringify(all, null, 1));
+}
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) await main();

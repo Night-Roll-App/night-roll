@@ -6,6 +6,7 @@ import { logDebug } from "../hooks.js";
 import { logErr } from "../hooks.js";
 import { setInfo } from "../hooks.js";
 import { met } from "./metronome.js";
+import { chipPlaced, chipSourceName } from "./chip.js";
 import { sfPreloadForSong } from "./voices.js";
 import { SYNTH_LEVEL } from "./loudness.js";
 import { AUDITION_LEVEL } from "./loudness.js";
@@ -121,7 +122,7 @@ export function trackGain(ti) {
     S.trackGains[ti]._level = lv;
     if (S.audio.createStereoPanner) { // gain → panner → level → master; a chip track's stereo render passes through a centred panner unchanged
       S.trackPanners[ti] = S.audio.createStereoPanner();
-      S.trackPanners[ti].pan.value = trackPan(ti);
+      S.trackPanners[ti].pan.value = trackPanNow(ti);
       S.trackGains[ti].connect(S.trackPanners[ti]);
       S.trackPanners[ti].connect(lv);
     } else S.trackGains[ti].connect(lv);
@@ -133,6 +134,12 @@ export function trackVol(ti) { const v = S.song.tracks[ti] && S.song.tracks[ti].
 export function trackPan(ti) { // the track: directive's pan, else the .mid's own (CC10 — a chip capture's channel), else centre
   const tr = S.song.tracks[ti]; if (!tr) return 0;
   return tr.pan !== undefined ? tr.pan : (tr.midiPan !== undefined ? tr.midiPan : 0);
+}
+// what the track's panner does now: a console part that comes with its own place, left and right, keeps it — the file's
+// pan on top of it put every fixed-pan N64, PlayStation and SNES part twice as far out (#3827). His own pan always counts
+export function trackPanNow(ti) {
+  const tr = S.song.tracks[ti], L = S.levels;
+  return tr && tr.pan === undefined && L && L.chipTracks && L.chipTracks.has(ti) && chipPlaced(chipSourceName(tr.name)) ? 0 : trackPan(ti);
 }
 // ---- the shared reverb bus (CC91, NIGHT-ROLL.md "MIDI support"). ONE
 // ConvolverNode per master (the live context's, or a bounce's offline one),
@@ -200,7 +207,7 @@ export function updateTrackGains(ramp) {
   S.song.tracks.forEach((_, ti) => {
     if (S.trackGains[ti]) S.trackGains[ti].gain.setValueAtTime(trackAudible(ti) ? trackVol(ti) : 0, S.audio.currentTime);
     if (S.trackGains[ti] && S.trackGains[ti]._send) S.trackGains[ti]._send.gain.setValueAtTime(trackAudible(ti) ? trackVol(ti) : 0, S.audio.currentTime);
-    if (S.trackPanners[ti]) S.trackPanners[ti].pan.setValueAtTime(trackPan(ti), S.audio.currentTime);
+    if (S.trackPanners[ti]) S.trackPanners[ti].pan.setValueAtTime(trackPanNow(ti), S.audio.currentTime);
     if (S.trackGains[ti] && S.trackGains[ti]._level) {
       const g = S.trackGains[ti]._level.gain, t = S.audio.currentTime;
       g.cancelScheduledValues(t);

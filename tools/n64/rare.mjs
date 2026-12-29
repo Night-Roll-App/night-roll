@@ -1156,7 +1156,7 @@ export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
   res.sequenceId = id; res.variation = 0; res.reverb = null; res.ducked = [];
   if (rows) res.songVolume = e.volume / 127; // the row's player volume (alSeqpSetVol): the render's level
   if (rows || (table && table.trimmed)) {
-    res.readRev = 1; // before reader revision 1 these sets were read as the one song left in memory: capture.js impReaderBackfill reads them again
+    res.readRev = 1; // before reader revision 1 these sets were read as the one song left in memory: read-again.js impReaderBackfill reads them again
   }
   // the player's channel mask: the channels it silences leave the capture (DK64's Tag Barrels, one per Kong;
   // DKR's per-racer Player Select). A song from the table: only when one player in the rip carries a mask.

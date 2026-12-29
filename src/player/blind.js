@@ -15,6 +15,7 @@ import { tickToSec } from "../midi/parse.js";
 import { stop, play, playCancel, heardSec, playGateWait, albumStrip } from "../audio/transport.js";
 import { ensureAudio } from "../audio/engine.js";
 import { chip } from "../audio/chip.js";
+import { impReadFirst } from "../import/read-again.js";
 import { audioReady } from "../audio/clips.js";
 import { songHasAudio } from "../model/song.js";
 import { loadSong, reflectSongURL } from "../session/song.js";
@@ -172,7 +173,7 @@ async function blindAsk() {
 }
 async function blindLoad(item, stale) { // → true once it sounds
   S.currentPath = item.path; playerBar();
-  let opened = false; try { S.blind.opening = loadSong(item.path); opened = (await S.blind.opening) !== false; } catch (err) { opened = false; }
+  let opened = false; try { if (!(await impReadFirst(item.path, stale)) || stale()) return false; S.blind.opening = loadSong(item.path); opened = (await S.blind.opening) !== false; } catch (err) { opened = false; }
   S.blind.opening = null;
   if (stale()) return false;
   if (!opened || !S.song || S.songKey !== item.path) return false;

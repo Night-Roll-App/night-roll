@@ -92,7 +92,9 @@ export function channelGroups(res, {tsNum = 4, tsDen = 4} = {}) {
   const byInst = new Map();
   for (const n of notes) if (!n.drum && n.inst != null) (byInst.get(n.inst) || byInst.set(n.inst, []).get(n.inst)).push(n);
   const percInst = new Set();
-  for (const [inst, evs] of byInst) if (evs.length >= 12 && new Set(evs.map(n => n.midi)).size === 1) percInst.add(inst);
+  // asked of the pieces a slid note becomes in the roll, whether these notes are split yet (toMidi) or not (the renderers):
+  // else one instrument is a kit part in the sound and a melodic one in the roll, and no track plays it (#3827)
+  for (const [inst, evs] of byInst) { const v = splitSlides(evs); if (v.length >= 12 && new Set(v.map(n => n.midi)).size === 1) percInst.add(inst); }
   const isPerc = n => n.drum || percInst.has(n.inst);
   // voices for the guess: a drum index, or a promoted instrument's one pitch
   const voices = new Map();

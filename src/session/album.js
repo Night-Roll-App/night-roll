@@ -19,6 +19,7 @@ import { PLAYER } from "../edition.js";
 import { ALBUM_MAX_FAILS } from "../audio/transport.js";
 import { updateChipBtnImpl as updateChipBtn } from "../ui/chrome.js";
 import { chip } from "../audio/chip.js";
+import { impReadFirst } from "../import/read-again.js";
 import { audioReady } from "../audio/clips.js";
 import { playGateWait } from "../audio/transport.js";
 
@@ -85,6 +86,8 @@ async function albumOpenIdx(run, idx) {
   const stale = () => S.albumRun !== run || run.gen !== gen;
   // loadSong SAYS a failed open and answers false (it does not throw): read on as a success, the song before stayed
   // open and play(0) below started it under the new song's name (Josh, Retro, 2026-12-03: "it's still playing Für Elise")
+  const go = PLAYER ? await impReadFirst(path, stale) : true; // a song an older reader read wrong is read again before it sounds (import/read-again.js)
+  if (stale()) return;
   let fail = null;
   try { if ((await loadSong(path)) === false) fail = new Error(String(S.infoFull || "").replace(/^couldn't open .*? — /, "") || "it did not open"); }
   catch (err) { fail = err; }
@@ -109,7 +112,7 @@ async function albumOpenIdx(run, idx) {
     setInfo(PLAYER ? skippedSay(run.skipped, "skipped", run.lost) : "couldn't load " + title + " — skipping: " + fail.message);
     return albumPlayIdx(idx + 1);
   }
-  if (stale()) return;
+  if (stale() || !go) return; // !go: ▶ was tapped again while it was read; the song is open, and stays quiet
   run.failures = 0;
   const skipped = PLAYER && run.skipped, lost = run.lost; run.skipped = null; run.lost = false; // said again once the next song plays: opening it wrote over the line
   if (S.song && S.song.notesReady) await S.song.notesReady; // the loop: directive must be in before play() reads it

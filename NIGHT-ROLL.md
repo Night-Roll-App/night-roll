@@ -2716,6 +2716,7 @@ sections are these modules now.
 - `import/hub.js` — `importHubLabel` only (step 9, 2026-10-03): the Import hub's one pure leaf. `openPickedFiles` (the hub's real dispatcher) stays in app.js, blocked by `CHIPS`/`setInfo`/`createComposition`/`importAudioFiles`/`openChipImport`/`importSf2File`, none yet split; every `addEventListener`/drag-drop wiring statement for the panel stays too (non-declaration top-level code, and none of it pure regardless).
 - `import/capture.js` — format identification and pure key/label helpers, step 9 (2026-10-03): `impDirFor`, `importDraftKeys`, `impTrackKey`, `streamedAudioMagic`/`audioMagic`/`sf2Magic` (byte-magic sniffing, each touching only its own byte array), `impDisplayTitle`, `impTrackLabel`. **`chipKindOf`/`impCapture`/`captureJobStart`/`renameImportDraft` all stay in app.js** — `chipKindOf` needs `CHIPS` (permanently blocked, see `audio/chip.js`'s entry); the others reach `draftWrite`/`jobStart`/`updateSongBtn`/`updateChipBtn`, none yet split.
 - `import/capwork.js` — the page side of the capture worker (2026-12-16, story #22): `capWorkerCapture(sess, req, onProgress, isAborted)` → `{cap, timing}` or null (cannot start: capture inline), `capWorkerStop`, `capWorkerAvailable`, `CAPWORK_SILENT_MS`; state `S.capWorker`/`S.capWorkerOff`/`S.capWorkerLoadFails`. See "Captures run in a worker".
+- `import/read-again.js` — songs an older reader read wrong, read again from the kept files (2026-12-29): `impReaderBackfill`, `impReadFirst`, `impReadWant`, `impReadSay`, `impReadTick`, `impReadDue`, `IMP_READ_AGAIN`.
 - `import/import-check.js` — the test of an import by the app itself (2026-12-28, "The app tests its own imports"): `impCheckAdd`, `impCheckTick`, `impCheckStop`, `impCheckStale`, `impCheckNow`, `impCheckSay`, `impCheckLine`. `import/song-check.js` — its rules, shared with tools/library-test.mjs: `songFacts`, `songFaults`, `albumFaults`, `sureFault`, `faultSentence`.
 - `sync/publish.js` — every GitHub-Contents-API / local-folder write primitive, the share-link builder, and the README/manifest-text generators, step 9 (2026-10-03): `putMidAt`, `deleteRepoFile`, `audioDirFiles`, `declaredTsForKey`, `notesTxtFor`, `putSongsText`, `uploadAudioClips`/`uploadAudioClipsFor`, `putRollnotes`, `recordLastSync`, `writeToken`/`connected`/`takeToken`, `shareLinkFor`, `songsReadmeBlock`/`spliceReadme`/`writeSongsReadme`, `APP_REPO`/`PUBLIC_BASE`/`publicBase`/`README_OPEN`/`README_CLOSE` — all pure functions of their own arguments plus `S`/platform/*/`midi/write.js`/`audio/clips.js`/`audio/bounce.js` (all ≤ layer 4 here). **`publishSong` — this file's own namesake — did NOT move**, nor did `markPublished`/`markCurrentSongSynced`/`publishOpenComposition`: `publishSong` reaches `saveDraft`/`draftRead`/`askCommitLog`/`filesMirror`/`filesMirrorFor`, none yet split; `markPublished` is blocked by `draw`/`updateSubtitle`/`saveDraft`/`draftWrite`. `updateManifest`/`manifestPlace` were checked for this file too and left in app.js — pure, but not required by anything that moved, so left rather than guessed at (docs/split-plan.md "Deviations (9)").
 - `gen/drummer.js` — the Drummer's pure skeleton/fill math, step 10 (2026-10-03): `drumRng` (per-bar substream PRNG), `DR_TOMS`/`DR_FILLS`/`DR_SMALL_FILLS`/`DR_MEDIUM_FILLS` (the fill vocabulary; `drFillStep` its 16th), `drPickFill` (weighted / even pick, no repeat), `fnv1a32` (section-label hash), `drDeepestSection`/`drSectionPos` (the bar's section + 1-based offset in it: phrase fills, groove cycle), `sectionLane` (same-label-same-substream, shared with the Bassist), `drBoundaries`, `drNormParts`, `drBassTrack`, `drBackbeats`, `fmtBarBeat` (unlisted — the generators' and clips' position words; since 2026-10-07 just `posShort(posParts(t))` from model/grid.js). **`drGenerate` and `drKitCountT` — this file's own namesake content — did NOT move**: `drGenerate` calls `setInfo`/`renderTrackbar`/`saveDraft` (UI, not yet split), `saveEdits` (model/edits.js's SAFETY-blocked function, step 5), `computeSongEnd`/`buildScoreModel`/`draw` (model/render, permanently or not-yet blocked — see `model/song.js`'s own entry); `drKitCountT` calls `drPartsGet()` (a UI sheet reader, `ui/sheets.js`, step 14) directly. Both stay in app.js, bare-name reachable, now importing every helper above back from `gen/drummer.js`.
@@ -6760,6 +6761,33 @@ name one person's albums; this repo is public).
   noise 5 dB too loud (`exactFaults`; the rest is `unsure` in the JSON). It also
   settles a jump, a gap or a mute voice: the console does it too, then it is music.
 
+### Songs an older reader read wrong (src/import/read-again.js) — 2026-12-29
+
+Retro Player only (#3827). A kept album is read again once when its reader learned better (`readRev` on each stub).
+
+- **Why it could sound wrong.** The player renders a song with today's reader from the kept file, while the roll holds
+  the old reader's notes. The new render's parts have other names ("ch 3 inst 16" against "ch 3 inst 10"), so
+  `chipPartTrack` found no track for them, none of them played, and the old notes played on plain synth voices at about
+  7 dB under the song level. Two songs that had been read as one tune sounded the same.
+- **Order.** `aim()`: the song he waits for, the song after it, the album whose page is open; then `readOrder`: albums
+  whose songs are one tune (three of them compared), other N64 albums, the rest. Another album's song in hand is dropped
+  when he waits for one; it is read later.
+- **Before a song sounds.** `impReadFirst` (album.js, blind.js, playerToggle) reads a due song first, counted as a
+  waiting play (`play.waiting`, so ▶ shows it and a second tap ends it), 25 s at most. The words come after 350 ms.
+  A failed read leaves the song as it was and says nothing. The game's page counts with `impReadSay`.
+- **The net.** `chipStrange()` (chip.js, player only): a render with a part no track is named for plays whole on the
+  first track, and no synth voice plays. It is what a song that cannot be read again gets.
+- **When it rests.** During an import (`held`; the player's tick starts it again) and while a song is made ready to play.
+  Not while music plays. Each song is marked when it is done, so the next start goes on there. A reader that died in a
+  song is asked once more at the next start (`readTries`).
+- **Loudness.** The measured level is stored by the file's hash; `readQuietOff` removes that slot, not only the old one
+  by the song's name.
+- **Left and right.** `trackPanNow` (engine.js): a part whose render is already placed is not panned by the file's CC10
+  again. Every N64, PlayStation and SNES part with one fixed pan was twice as far out. His own pan still counts.
+- **The check.** `tools/n64/player-check.mjs` compares what the player would play with the game's own sound code.
+
+Tests: tests/read-again.test.mjs; the real readers through the pass in n64-rare, gbs-chip, nes-chip, psx-voices.
+
 ### The app tests its own imports (src/import/import-check.js, tools/check-worker.mjs) — 2026-12-28
 
 Retro Player only (to-do #3701). The rules are the tool's: `src/import/song-check.js` (it was `tools/library-check.mjs`;
@@ -10321,7 +10349,7 @@ the plain ALCSeq at ROM, the bank an index into one B1 file of 52 / 54 banks.
   right song, right bank; the game's note-ons are ours but for 17 of 177,457, the same sample for 532,645 of 532,651.
   Our extra 4,700 are repeats inside one audio frame, which the trace cannot see.
 - `SparseImage.write` appends a chunk that lies after the last one: a song loads in 0.4 s, was 5 s.
-- **Songs already on a device**: `impReaderBackfill` (capture.js, after the credits at launch). The reader says which
+- **Songs already on a device**: `impReaderBackfill` (read-again.js, after the credits at launch). The reader says which
   sets an older one read wrong (`res.readRev`); their songs are captured again from the kept files, one a turn, and
   the stub gets `readRev`. Notes, tempo, length, loop note, loudness and effect verdict are new; key, title, place,
   composer, marks, annotations and lists stay. Other N64 albums are only marked.

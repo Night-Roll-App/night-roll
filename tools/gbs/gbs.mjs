@@ -305,7 +305,7 @@ export async function runGBSAsync(gbs, songIndex1Based, seconds, onProgress, bud
 }
 
 // Did a reader before 2026-12-28 hear this song differently (createGbsRun's `differs`)? For songs a device already
-// holds (src/import/capture.js impReaderBackfill): only these are captured again. Most answer within a second of music.
+// holds (src/import/read-again.js): only these are captured again. Most answer within a second of music.
 export async function gbsReadsAgain(gbs, songIndex1Based, seconds, stop = () => false, budgetMs = 12) {
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const run = createGbsRun(gbs, songIndex1Based), frames = gbsFrames(run, seconds);

@@ -15,7 +15,7 @@ import { logErr } from "../hooks.js";
 import { scheduleClip } from "./clips.js";
 import { chipActive } from "./chip.js";
 import { chip } from "./chip.js";
-import { chipHas } from "./chip.js";
+import { chipHas, chipStrange } from "./chip.js";
 import { chipSourceName } from "./chip.js";
 import { trackIsDrums } from "../model/grid.js";
 import { kitKeyOf } from "../model/grid.js";
@@ -983,7 +983,7 @@ export function scheduleNote(ti, n, when, durSec) {
   // moving, nothing heard, on the SNES song and on the NES song after it
   // (review, 2026-09-27). chip.srcs is what chipStart made; no srcs, synth plays.
   // a fill session (chip-stream.js) is the console or nothing, chunk in hand or not: a gap is held, never synthesized
-  if (!n._preview && chipActive() && (chip.stream ? chip.stream.live || chip.stream.fill : chip.kp ? chip.kp.live : chip.srcs.length) && S.song.tracks[ti] && chipHas(S.song.tracks[ti].name) && // keep-pitch chunks (chip-pitch.js) count the same way stream chunks do
+  if (!n._preview && chipActive() && (chip.stream ? chip.stream.live || chip.stream.fill : chip.kp ? chip.kp.live : chip.srcs.length) && S.song.tracks[ti] && (chipHas(S.song.tracks[ti].name) || chipStrange()) && // keep-pitch chunks (chip-pitch.js) count the same way stream chunks do
       (!S.song.tracks[ti].voice || S.song.tracks[ti].voice === "auto")) return;
   // a game instrument OR a loaded soundfont's preset (assigned from the voice &
   // color menu's Game instruments/Soundfonts families) renders through

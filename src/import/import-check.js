@@ -10,7 +10,7 @@
 //    CHECK_SEC seconds each, one after another, rendered in tools/check-worker.mjs. No worker on this page: no test.
 //  - A fault found: more songs of the album, up to CHECK_MORE, so the sentence says how many and which.
 //  - The answer stays with the album (IMP_CHECKS in the song store) until its songs are read again by a better reader
-//    (impCheckStale, called by capture.js impReaderBackfill) or imported again: it goes at once and the album is tested
+//    (impCheckStale, called by read-again.js impReaderBackfill) or imported again: it goes at once and the album is tested
 //    again. An album with a fault is tested again once a day, too: a reader can get better without asking for a re-read.
 import { S } from "../state.js";
 import { PLAYER } from "../edition.js";
