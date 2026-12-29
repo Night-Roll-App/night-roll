@@ -152,6 +152,8 @@ export function buildReport({dir, out = OUT}) {
   const cause = (id, album, n) => { const c = causes.get(id) || {id, albums: 0, songs: 0, examples: [], where: SUSPECT[id] || ""}; c.albums++; c.songs += n; c.examples.push([n, album]); causes.set(id, c); };
   for (const a of have) {
     if (VOICES[a.kind]) for (const w of a.rows) if (w.key) w.exact = readJson(path.join(out, "exact", w.key + ".json"));
+    const rec = a.kind === "usf" && !a.error ? readJson(gameFile(out, a.album)) : null, played = rec && rec.engine === engineOf("usf") && rec.stamp === a.stamp ? rec.rows : null;
+    if (played) { const l = played.filter(q => q.say === "good").map(q => q.level).sort((p, q) => p - q); a.rows.forEach((w, i) => { if (played[i]) w.game = {...played[i], usual: l[l.length >> 1]}; }); }
     const r = albumFaults(a, a.rows), x = VOICES[a.kind] ? exactFaults(a.rows.map(w => w.exact).filter(Boolean), VOICES[a.kind]) : null;
     const errs = a.rows.filter(w => w.error).map(w => w.error);
     if (a.error) errs.push(a.error);
@@ -161,8 +163,7 @@ export function buildReport({dir, out = OUT}) {
     if (x && x.bad) { said.push(exactSentence(x)); verdict = "bad"; for (const w of x.why) cause(w.id, a.album, w.songs); } else if (x && x.low) { said.push(exactSentence(x)); if (verdict === "good") verdict = "some"; for (const w of x.why) cause(w.id, a.album, w.songs); }
     let game = null;
     if (a.kind === "usf" && !a.error) { // good only when every song was held against the game's own sound
-      const rec = readJson(gameFile(out, a.album));
-      game = gameFaults(rec && rec.engine === engineOf("usf") && rec.stamp === a.stamp ? rec.rows : null, a.rows.filter(w => !w.error && !w.silent).length);
+      game = gameFaults(played, a.rows.filter(w => !w.error && !w.silent).length);
       said.push(...gameSentences(game, a.rows.length));
       for (const w of game.why) cause("game: " + w.id, a.album, w.songs);
       if (game.bad) verdict = "bad"; else if (game.low && verdict === "good") verdict = "some"; else if (verdict === "good" && (game.none || game.left)) verdict = "unchecked";

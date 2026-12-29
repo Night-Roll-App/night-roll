@@ -1136,7 +1136,7 @@ export function isKitInstrument(inst) {
 }
 
 // A note's loudness over time, as the bank plays it: the envelope's
-// attack/decay ramps (envelopeGain's alSynSetVol law — exponential from the
+// attack/decay ramps (exponential from the
 // attack volume to the decay volume over decayTime, then held) times, for a
 // one-shot sample (no loop), the sample's own decay — and silence where it
 // runs out (renderRare's `if (!smp.looping) break`), however long the
@@ -1312,8 +1312,10 @@ export function rareSequenceOfSet(set, {game = null, maxSeconds = 600} = {}) {
   res.sequenceId = id; res.variation = 0; res.reverb = null; res.ducked = [];
   if (rows) res.songVolume = e.volume / 127; // the row's player volume (alSeqpSetVol): the render's level
   // read-again.js impReaderBackfill reads a song again that an older reader left with a lower number. 1: a song table was
-  // read as the one song left in memory; 2: the volume law, the effect, the output rate, the drums and more (#3837)
-  res.readRev = 2;
+  // read as the one song left in memory; 2: the volume law, the effect, the output rate, the drums and more (#3837);
+  // 3: an effect with a line for each side (#3863): the notes are the same, the measured loudness is not (up to 3 dB)
+  const fx = findRunningFx(ram);
+  res.readRev = fx && fx.sides ? 3 : 2;
   // the player's channel mask: the channels it silences leave the capture (DK64's Tag Barrels, one per Kong;
   // DKR's per-racer Player Select). A song from the table: only when one player in the rip carries a mask.
   let player = own ? own.player : null;
@@ -1386,35 +1388,10 @@ export function rampsByFactor(ram) {
   }
   return false;
 }
-export function envelopeGain(env, rate, holdSamples, out) {
-  // out: Float32Array to fill (length ≥ holdSamples + release); returns samples written
-  const A = Math.max(ENV_FLOOR, (env.attackVolume || 0) / 127), D = Math.max(ENV_FLOOR, (env.decayVolume || 0) / 127);
-  const ta = Math.max(0, Math.round(((env.attackTime || 0) / 1e6) * rate));
-  const hold = env.decayTime == null || env.decayTime < 0 || env.decayTime === 0x7FFFFFFF;
-  const td = hold ? Infinity : Math.max(0, Math.round((env.decayTime / 1e6) * rate));
-  const tr = Math.max(1, Math.round(((env.releaseTime || 0) / 1e6) * rate));
-  let i = 0, level = ENV_FLOOR;
-  // attack
-  if (ta > 0) { const r = Math.pow(A / level, 1 / ta); for (let k = 0; k < ta && i < holdSamples && i < out.length; k++, i++) { level *= r; out[i] = level; } }
-  level = i >= ta ? A : level;
-  // decay
-  if (i < holdSamples) {
-    if (td === Infinity) { for (; i < holdSamples && i < out.length; i++) out[i] = level; }
-    else {
-      const r = td > 0 ? Math.pow(D / A, 1 / td) : 1;
-      let k = 0;
-      for (; i < holdSamples && i < out.length; i++) { if (k < td) { level *= r; k++; } else level = D; out[i] = level; }
-    }
-  }
-  // release from wherever the note was
-  const r = Math.pow(ENV_FLOOR / level, 1 / tr);
-  for (let k = 0; k < tr && i < out.length; k++, i++) { level *= r; out[i] = level; }
-  return i;
-}
 // What the game's synthesizer does with that envelope (#3837): each ramp runs in the volume it mixes with, the square
 // where it squares; a straight line, or by a constant factor where the game has the older SDK code (rampsByFactor). With
 // the factor in the other games a harp of short notes with a 0.1 s attack was silent; with the line in these a finale
-// rang on. envelopeGain stays for the instrument packs (tools/instruments).
+// rang on.
 export function mixEnvelope(env, rate, holdSamples, out, squared, factor = false) {
   const law = v => { const x = Math.max(0, v || 0) / 127; return squared ? x * x : x; }, A = law(env.attackVolume), D = law(env.decayVolume);
   const len = us => Math.max(0, Math.round((us || 0) / 1e6 * rate)), hold = env.decayTime == null || env.decayTime < 0 || env.decayTime === 0x7FFFFFFF;
@@ -1497,21 +1474,36 @@ export function findFxParams(ram) {
 // so it is the lowest. Same shape as findFxParams' answer, or null.
 export function findRunningFx(ram) {
   const g = p => ram.has(p, 4) ? ram.u32(p) : 0, s16 = p => { const b = ram.read(p, 2); return ((b[0] << 8) | b[1]) << 16 >> 16; };
-  for (const r of ram.runs()) for (let p = (r.offset + 3) & ~3; p + 16 <= r.offset + r.length; p += 4) {
-    const base = ram.u32(p); if (!kseg0(base)) continue;
-    const input = ram.u32(p + 4), length = ram.u32(p + 8), list = ram.u32(p + 12);
-    if (!kseg0(input) || !kseg0(list) || length < 64 || length > 0x40000 || length % 8 || input < base || input > base + 2 * length || !ram.has(p + 16, 1)) continue;
-    const sections = ram.u8(p + 16), delays = [];
-    if (sections < 1 || sections > 16) continue;
+  const sectionsOf = (list, sections, length) => {
+    const delays = [];
+    if (sections < 1 || sections > 16) return null;
     for (let i = 0; i < sections; i++) {
       const q = (list & 0x1FFFFFFF) + 40 * i, lp = g(q + 32), rs = g(q + 36), d = {input: g(q), output: g(q + 4), ffcoef: s16(q + 8), fbcoef: s16(q + 10), gain: s16(q + 12)};
       if (d.input >= length || d.output > length || d.output <= d.input || (lp && !kseg0(lp)) || (rs && !kseg0(rs)) || (!d.ffcoef && !d.fbcoef && !d.gain)) break;
       delays.push({...d, lpfilter: lp ? s16(lp & 0x1FFFFFFF) : 0, chorusRate: 0, chorusDepth: 0, moving: !!rs});
     }
-    if (delays.length === sections && delays.some(d => d.gain)) return {at: p, sections, length, delays, running: true};
+    return delays.length === sections && delays.some(d => d.gain) ? delays : null;
+  };
+  const inLine = (base, input, length) => kseg0(base) && kseg0(input) && length >= 64 && length <= 0x40000 && length % 8 === 0 && input >= base && input <= base + 2 * length;
+  for (const r of ram.runs()) for (let p = (r.offset + 3) & ~3; p + 12 <= r.offset + r.length; p += 4) {
+    const base = ram.u32(p), list = g(p + 12);
+    if (kseg0(base) && kseg0(list) && inLine(base, ram.u32(p + 4), ram.u32(p + 8)) && ram.has(p + 16, 1)) {
+      const sections = ram.u8(p + 16), length = ram.u32(p + 8), delays = sectionsOf(list, sections, length);
+      if (delays) return {at: p, sections, length, delays, running: true};
+    }
+    // One game's own synthesizer keeps a line for each side: +0x00 length, +0x04 ALDelay*, +0x08 u8 section_count,
+    // +0x20 base[2], +0x28 input[2], the second line right after the first
+    const one = g(p + 0x20), two = g(p + 0x24), length = base, d = ram.u32(p + 4);
+    if (kseg0(d) && two === one + 2 * length && inLine(one, g(p + 0x28), length) && inLine(two, g(p + 0x2c), length)) {
+      const sections = ram.u8(p + 8), delays = sectionsOf(d, sections, length);
+      if (delays) return {at: p, sections, length, delays, running: true, sides: SIDE_RETURNS};
+    }
   }
   return null;
 }
+// What comes back of a two-line effect: the left line through `aMix 0x5A82` (0.707), the right one whole, as the game's
+// code has it (the command lists it leaves in memory say the same; a slip of the game's, most likely, but it is heard).
+const SIDE_RETURNS = [0x5A82 / 32768, 0x7FFF / 32768];
 
 // libaudio's SMALLROOM table as remembered (100 ms line, an all-pass, a
 // gained all-pass, a filtered comb), only for a rip without a block of its own
@@ -1609,7 +1601,9 @@ export function prepareRare(result, opts = {}) {
     // dry = eqpower[mix], wet = eqpower[127 − mix]; at 127 nothing of the voice is left but its reverb. The effect
     // hears left and right at 0.707 each (reverb.c)
     const mix = reverbOn && n.rev ? Math.min(127, n.rev) : 0, dry = mix ? Math.cos(mix * Math.PI / 254) : 1;
-    const send = mix ? Math.cos((127 - mix) * Math.PI / 254) * (stereo ? (gL + gR) * Math.SQRT1_2 : 1) : 0, dL = gL * dry, dR = gR * dry;
+    // … and an effect with a line for each side hears each side in its own
+    const wetAmt = mix ? Math.cos((127 - mix) * Math.PI / 254) : 0, sides = stereo && fxParams && fxParams.sides;
+    const send = wetAmt * (sides ? gL : stereo ? (gL + gR) * Math.SQRT1_2 : 1), sendR = sides ? wetAmt * gR : 0, dL = gL * dry, dR = gR * dry;
     pans.set(pan, (pans.get(pan) || 0) + 1);
     const env = snd.envelope || {attackTime: 0, decayTime: -1, releaseTime: 0, attackVolume: 127, decayVolume: 127};
     const i0 = Math.floor(t0 * sampleRate), iOff = Math.floor(tickSeconds(tempos, n.tick + n.dur) * sampleRate);
@@ -1628,7 +1622,7 @@ export function prepareRare(result, opts = {}) {
     }
     let pos = 0, k = 0;
     return {run(to, B, off) {
-      let bufL = B && B.l, bufR = B && B.r, wet = B && B.w;
+      let bufL = B && B.l, bufR = B && B.r, wet = B && B.w, wetR = B && B.wr;
       for (; k < len; k++) {
         const i = i0 + k;
         if (i >= N) return true;
@@ -1646,7 +1640,8 @@ export function prepareRare(result, opts = {}) {
         if (v !== 0 && B) {
           if (!bufL) { bufL = B.l = new Float32Array(B.len); if (stereo) bufR = B.r = new Float32Array(B.len); }
           bufL[i - off] += v * dL; if (stereo) bufR[i - off] += v * dR;
-          if (send) { if (!wet) wet = B.w = new Float32Array(B.len); wet[i - off] += v * send; }
+          if (wetAmt) { if (!wet) wet = B.w = new Float32Array(B.len); wet[i - off] += v * send; }
+          if (sendR) { if (!wetR) wetR = B.wr = new Float32Array(B.len); wetR[i - off] += v * sendR; }
         }
         pos += stepNow;
       }
@@ -1655,7 +1650,13 @@ export function prepareRare(result, opts = {}) {
   };
   // the effect's return, one line per track (linear: the sum of returns is the return of the sum)
   const fx = () => {
-    const sdk = new SdkFx(fxParams, sampleRate, bank.sampleRate);
+    const sdk = new SdkFx(fxParams, sampleRate, bank.sampleRate), sides = stereo && fxParams.sides;
+    if (sides) { // a line for each side
+      const right = new SdkFx(fxParams, sampleRate, bank.sampleRate);
+      return {run(from, to, B, off) {
+        for (let i = from; i < to; i++) { B.l[i - off] += sdk.step(B.w ? B.w[i - off] : 0) * sides[0]; B.r[i - off] += right.step(B.wr ? B.wr[i - off] : 0) * sides[1]; }
+      }};
+    }
     return {run(from, to, B, off) {
       const wet = B.w, bufL = B.l, bufR = B.r;
       for (let i = from; i < to; i++) { const y = sdk.step(wet ? wet[i - off] : 0) * fxGain; if (y !== 0) { if (stereo) { bufL[i - off] += y; bufR[i - off] += y; } else bufL[i - off] += y; } }

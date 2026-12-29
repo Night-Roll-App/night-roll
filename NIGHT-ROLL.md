@@ -6812,8 +6812,18 @@ Retro Player only (#3827). A kept album is read again once when its reader learn
   game runs up to 0.15 % ahead of the written tempo); swing 6 dB, tone 9 dB, side 4 dB. The end of a song is where the
   music ends, not the rest after it, and it lies elsewhere than the start only when it fits clearly better there. The
   check had panned every part twice itself: it told the app's `chipPlaced` nothing of the rendered buffers.
-- **Revision 2** (`IMP_N64_REV`): every game on the SDK's sound code sounds different since #3837, so its songs are read
+- **Revision 2** (`IMP_N64_REV`, now 3): every game on the SDK's sound code sounds different since #3837, so its songs are read
   again where the stub has a lower `readRev` than the reader's answer; Nintendo's own driver answers 0, only marked.
+- **What the comparison itself had wrong (#3863).** Quick drum rolls ring at the pace of their strikes, and Nintendo's
+  own drivers run slow in the emulator: a song that fails is played by us at the emulator's pace and held against the same
+  limits (`atItsPace`). A rip the emulator hangs in is tried with flag `i` (`gameSound`: a task of the RSP ends at once),
+  which plays all of a set that could not be compared. A song that draws its sections by lot (`res.picks`) is compared
+  section by section and gets its worst one (`bySections`). A length or a level the report doubts is settled by a good
+  comparison (song-check.js `clearedByGame`).
+- **An effect with a line for each side (#3863).** One game's own synthesizer keeps the left and the right echo apart, the
+  left coming back at 0.707 (`findRunningFx`, `SIDE_RETURNS`). Until it was found that game got a remembered stand-in.
+  **Revision 3**: such a game's songs are read again, because their measured loudness is up to 3 dB another.
+- **The instrument packs** (tools/instruments/n64.mjs) use the render's own envelope and volume law (`mixEnvelope`).
 - **Parts named two ways.** `channelGroups` (tools/n64/notes.mjs) asks of split notes whether an instrument is a kit
   part, in the roll and in the render: a bent one-pitch instrument was "inst 4" in one, "inst 4 kit" in the other, and silent.
 

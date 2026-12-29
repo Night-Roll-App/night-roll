@@ -271,7 +271,7 @@ function flexEg(envelope) {
   for (const [t, l] of pts) { node++; lines.push(`eg1_time${node}=${round(t - prevT)} eg1_level${node}=${round(l)}`); prevT = t; }
   const sustainNode = node;
   const rc = envelope.releaseCurve;
-  if (rc && rc.mode === "exp-time") {
+  if (rc && (rc.mode === "exp-time" || rc.mode === "line-time")) {
     node++; lines.push(`eg1_time${node}=${round(rc.seconds)} eg1_level${node}=0`);
   } else if (rc && rc.points && rc.points.length > 1) {
     let relPrev = rc.points[0][0];

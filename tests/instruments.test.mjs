@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeTestAKAO, makeTestSampleSet, encodeAdpcm, sine, makeExe, makePSF } from "../tools/psx/make-test-seq.mjs";
 import { Adsr, OotAdsr, UPDATES_PER_SECOND, OOT_UPDATES_PER_SECOND } from "../tools/n64/render.mjs";
-import { envelopeGain } from "../tools/n64/rare.mjs";
+import { mixEnvelope } from "../tools/n64/rare.mjs";
 import { makeTestSPC, TEST_ROOT_HZ, TEST_MELODY_MIDI } from "../tools/spc/make-test-spc.mjs";
 import { DspVoices, ENV_MAX, OFF, ATTACK } from "../tools/spc/dsp-state.mjs";
 import { Library, simplify, levelAt, wavBytes, readWav, summarize, FORMAT, instrumentsFolder } from "../tools/instruments/model.mjs";
@@ -225,12 +225,19 @@ test("envelopes: the neutral points follow each engine's own ADSR", () => {
   // oot: OotAdsr at 180 updates/s, its float level as the amplitude
   const op = [[1, 32000], [50, 20000], [-1, 0]], oe = ootEnvelope(op, 0xF0), oa = new OotAdsr(op);
   for (let k = 0; k < 180; k++) { const a = oa.update(); assert.ok(Math.abs(levelAt(oe.points, (k + 1) / OOT_UPDATES_PER_SECOND) - a) <= Math.max(0.0021, 0.021 * a), "oot update " + k); }
-  // Rare: envelopeGain's exponential ramps, sample k at t = k / rate; release by time
-  const env = {attackTime: 0, decayTime: 300000, releaseTime: 50000, attackVolume: 127, decayVolume: 20};
-  const re = rareEnvelope(env), buf = new Float32Array(2000 * 3);
-  envelopeGain(env, 2000, 4000, buf);
-  for (const k of [0, 10, 100, 300, 599, 1000, 3999]) assert.ok(Math.abs(levelAt(re.points, k / 2000) - buf[k]) <= Math.max(0.0021, 0.021 * buf[k]), `rare at ${k}: ${levelAt(re.points, k / 2000)} vs ${buf[k]}`);
-  assert.deepEqual([re.releaseCurve.mode, re.releaseCurve.seconds], ["exp-time", 0.05]);
+  // Rare and the SDK's players: mixEnvelope, as the render plays it in that game (squared or not, by a line or a factor), sample k at t = k / rate
+  const env = {attackTime: 100000, decayTime: 300000, releaseTime: 50000, attackVolume: 127, decayVolume: 20};
+  for (const squared of [false, true]) for (const factor of [false, true]) {
+    const re = rareEnvelope(env, {squared, factor}), buf = new Float32Array(2000 * 3), say = `squared ${squared} factor ${factor}`;
+    mixEnvelope(env, 2000, 4000, buf, squared, factor);
+    for (const k of [0, 10, 100, 199, 300, 599, 1000, 3999]) assert.ok(Math.abs(levelAt(re.points, k / 2000) - buf[k]) <= Math.max(0.0021, 0.021 * buf[k]), `${say} at ${k}: ${levelAt(re.points, k / 2000)} vs ${buf[k]}`);
+    assert.deepEqual([re.releaseCurve.mode, re.releaseCurve.seconds, re.release], [factor ? "exp-time" : "line-time", 0.05, 0.05], say);
+    // the release a pack plays: half way through it a straight line is at half, a factor far below
+    const inst = {keyRegions: [{keyLo: 0, keyHi: 127, rootKey: 60, sample: "s"}], envelope: re}, one = {s: {rate: 2000, loop: {start: 0, end: 4}, pcm: new Float32Array(4).fill(1)}};
+    const hold = 0.09, x = playNote(inst, one, {key: 60, vel: 127, hold, sampleRate: 2000}), want = new Float32Array(400);
+    mixEnvelope(env, 2000, 180, want, squared, factor);
+    for (const k of [180, 205, 230, 255]) assert.ok(Math.abs(x[k] - want[k - 1]) < 0.02, `${say} release ${k}: ${x[k]} vs ${want[k - 1]}`);
+  }
   // PS1: a held sustain vs a falling one (FF7's bell: sr 0x3b, exponential decrease)
   const hold = spuEnvelope({ar: 0, am: 1, dr: 15, sl: 15, sr: 0x7F, sm: 3, rr: 5, rm: 1});
   const bell = spuEnvelope({ar: 0, am: 1, dr: 15, sl: 15, sr: 0x3B, sm: 3, rr: 5, rm: 1});

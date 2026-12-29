@@ -274,6 +274,7 @@ test("a game-steered script's loop is where its deciding state repeats (the sequ
   assert.deepEqual([r.loop.tick, r.loop.at, r.loop.steered], [0, 128, true], "piece 5 with the rand cycle back where it was: the music repeats from tick 0");
   assert.equal(r.endTick, 128);
   assert.equal(r.notes.length, 2);
+  assert.deepEqual(r.picks, [0, 64, 128], "where it drew, for the comparison with the game (tools/n64/player-check.mjs bySections)");
   assert.notEqual(r.notes[0].semitone, r.notes[1].semitone, "both pieces played");
 });
 
