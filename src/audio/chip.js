@@ -626,11 +626,19 @@ export async function chipSource() { // {bytes, n, secs} for the current song, o
   }
   return {bytes, n: perFile ? 1 : tr.n, secs: tr.secs || 75, chip: kind, libs: libs || {}, loud: (metaTr && typeof metaTr === "object" && metaTr.loud) || null}; // loud: album.json's measurement (tools/measure-loudness.mjs)
 }
+// a song of an album this device keeps (rec: idbNsfGet's record), as chipSource gives it for the open one; null: no file kept
+export function chipKept(rec, base) {
+  let tr = rec && rec.tracks && rec.tracks[base];
+  if (tr === undefined || tr === null) return null;
+  if (typeof tr === "number") tr = {n: tr};
+  const bytes = tr.vault || tr.bytes ? tr.bytes : rec.bytes;
+  return bytes ? {bytes, n: tr.bytes && !tr.vault ? 1 : tr.n, secs: tr.secs || 75, chip: rec.chip || "nsf", libs: rec.libs || {}} : null;
+}
 // what the song gain will be measured from, noted before the render starts:
 // album.json's stored measurement, and the device-cache key (the rip's hash +
 // its track) for when there is none
 export function chipLoudPending(forKey, src) {
-  chip.pendingLoud = {key: forKey, loud: src.loud || null, cacheKey: src.bytes ? loudFileHash(src.bytes) + ":" + src.n : null};
+  chip.pendingLoud = {key: forKey, kind: src.chip || "nsf", loud: src.loud || null, cacheKey: src.bytes ? loudFileHash(src.bytes) + ":" + src.n : null};
   return chip.pendingLoud;
 }
 export function chipVaultFile(meta, base) { return meta.perFile ? meta.vault + base + chipExt(meta.chip) : meta.vault; }

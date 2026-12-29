@@ -41,6 +41,7 @@ import { nrAppsBlock } from "../ui/more-apps.js";
 import { folderPickable, pickFolder } from "../import/hub.js";
 import { inboxScan, inboxNoteSet, nativeImport } from "../import/hub.js";
 import { ARCHIVE_CREDIT } from "../import/archive.js";
+import { levelAheadTick, levelAheadWant } from "../import/level-ahead.js";
 import { impReaderBackfill, impReadDue, impReadFirst, impReadRoom, impReadSay, impReadTick, impReadWant } from "../import/read-again.js";
 import { impCheckTick, impCheckBoot, impCheckNow, impCheckSay, impCheckLine } from "../import/import-check.js";
 import { impScreenLeave, impPlainGame, impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impCreditsBackfill, impFileCredit, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
@@ -2208,6 +2209,7 @@ function renderGamePage(body, g) {
   const noFile = document.createElement("span"); noFile.className = "psgamelisten"; // import/read-again.js found no game file for it
   if (g.local && S.player.noFile && S.player.noFile.has(g.folder)) noFile.textContent = "Import this game again to get all of its songs."; else noFile.style.display = "none";
   const check = document.createElement("span"); check.className = "psgamecheck wrong"; check.id = "playergamecheck"; check.setAttribute("role", "status"); const checkSub = document.createElement("span"); checkSub.className = "psgamecheck"; checkSub.id = "playergametest"; checkSub.setAttribute("role", "status"); const read = document.createElement("span"); read.className = "psgamecheck"; read.id = "playergameread"; read.setAttribute("role", "status"); if (g.local && impReadRoom(g.folder)) read.classList.add("room"); S.player.checkLine = {el: check, sub: checkSub, read, dir: g.local ? g.folder : ""}; // import/import-check.js: what the test of this import found; hidden for a good album
+  if (g.local) levelAheadWant(g.folder); // its songs are measured before he plays them (import/level-ahead.js)
   if (g.local) impReadWant(g.folder); // songs an older reader read wrong: this game's come next (import/read-again.js)
   playerCheckPaint();
   side.append(coverStripEl(g), t, metaLine(g, now => all.has(now.path) ? now.state : "", "psgamemeta", true), credit, listen, noFile, read, check, checkSub, ...[findLandedLine(g)].filter(Boolean), acts); // its covers: every region's box, swiped; a tap opens it full screen (covers.js, to-do #408)
@@ -3162,6 +3164,7 @@ export function initPlayer1() {
     if (!S.blind.on) ratingTick(!!(S.playing || play.waiting)); // the App Store's rating prompt, after a list played to its end (./rating.js)
     listQueuePrune(); // a song taken out of the playing list leaves the run once it has stopped playing
     impReadTick(); if (S.readAgain.run || S.readAgain.held) playerCheckPaint(); // its counts on the game's page
+    levelAheadTick(); // the songs that play next are measured, so each begins at its own level
     impCheckTick(); // the albums that came in are tested while nothing plays (import/import-check.js)
     if (S.impSwap && !S.blind.quiet) impSwapDue(); // a replaced song that was playing opens as its successor once paused or done
     coversRetryDue(); // box art that failed with the device online tries again after a while (./covers.js)

@@ -197,7 +197,7 @@ export const S = {
   masterVol: 1,
   levelHeard: null, // {key, db}: the song gain the ear had last (audio/levels.js: the same song never comes back louder at once)
   volLog: {on: false, lines: [], tap: null, tapOf: null, buf: null, cur: null, secs: [], recent: [], timer: null}, // the volume record (audio/volume-log.js), on only when a dev shell reads it
-  levels: null, // audio/levels.js applyLevels: {console, synth, chipTracks: Set of ti, gainDb, targetDb (above gainDb while it glides up), matchDb, src, key, at} — linear gains for the song playing (null: no song gain yet, synth at SYNTH_LEVEL)
+  levels: null, // audio/levels.js applyLevels: {console, synth, chipTracks: Set of ti, gainDb, targetDb (another than gainDb while it glides), guess: it began at its album's level, fall: dB a second while it glides down, matchDb, src, key, at} — linear gains for the song playing (null: no song gain yet, synth at SYNTH_LEVEL)
   limiter: null, // the master's safety-net DynamicsCompressor (engine.js masterChain)
   clockProbe: null,
   wakeInFlight: false,
@@ -444,7 +444,8 @@ export const S = {
   impHeld: null, // capture.js impResumeHold: a kept pick whose game the page died in while reading it — {id, label, batch, retry}; the Library offers Retry / OK
   impListTries: 0, // capture.js impResumeBoot: listings of a kept folder pick that ended in a death (rides in the record keep() writes)
   impCheck: {booted: false, run: null, dir: null, rows: null, said: null, answers: {}, news: [], line: "", busy: false, raw: null, all: {}, at: 0, of: 0, quietAt: null, look: 0}, // import/import-check.js: the test of the albums that came in; run: the one under way, rows: its songs as measured so far, said: the folder of a test he asked for, answers: what such tests found, news: albums found wrong and not told yet, line: the last thing told
-  readAgain: {run: null, want: null, held: false, pause: 0, cover: null, said: {}, skip: new Set(), tried: new Set()}, // import/read-again.js: songs an older reader read wrong; run: the pass under way, want: {dir, key} the album (and song) he opened, held: an import stopped it, pause: nothing is read until then (a song is about to sound), cover: whose words and empty notes are on the screen, said: folder → its counts for the game page, skip / tried: folders and songs that this pass could not read again
+  readAgain: {run: null, want: null, aimed: false, song: null, held: false, pause: 0, cover: null, said: {}, skip: new Set(), tried: new Set()}, // import/read-again.js: songs an older reader read wrong; run: the pass under way, want: {dir, key} the album (and song) he opened, aimed: someone waits for what it reads, song: the one in hand, held: an import stopped it, pause: nothing is read until then (a song is about to sound), cover: whose words and empty notes are on the screen, said: folder → its counts for the game page, skip / tried: folders and songs that this pass could not read again
+  levelAhead: {run: null, due: false, dir: "", song: null, tried: new Set(), idle: null, songs: new Map(), songsAt: 0}, // import/level-ahead.js: songs measured before they play; run: the pass under way, due: there is a song to measure (the reading rests between two songs), dir: the album whose page is open, song: the one in hand, tried: songs without a file or a sound, idle: when nothing was left to measure, songs: album → its songs, looked up at songsAt
   capWorker: null, // src/import/capwork.js: the capture worker of the running capture job ({w, sess, kind, opened, pending, lastMsg})
   capWorkerOff: false, // capwork.js: this page cannot start one (no module workers): every capture runs inline
   capWorkerLoadFails: 0, // capwork.js: worker loads that failed in a row; two latch capWorkerOff

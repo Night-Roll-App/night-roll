@@ -874,16 +874,49 @@ export async function handleMeasure(streams, data, post) {
       const cut = a => a.subarray(k0, k0 + n), out = {};
       for (const [name, k] of Object.entries(st.kept)) out[name] = k.l ? {l: cut(k.l), r: cut(k.r)} : cut(k);
       k0 += n; return out; }};
-    for (let at = 0; at < so.frames;) {
-      await new Promise(r => setTimeout(r, MEASURE_REST_MS));
-      if (streams.get(id) !== st) return; // another song's session took over
-      const n = Math.min(Math.round(fs), so.frames - at), {L, R} = LOUD.loudMix(so.render(n), fs, {lead: Math.max(0, lead - at / fs)});
-      meter.push(L, R);
-      at += n;
-    }
+    if (!(await meterAll(so, fs, lead, meter, () => MEASURE_REST_MS, () => streams.get(id) === st))) return; // another song's session took over
     post({loud: {id, ...meter.result(), ms: Date.now() - t0}});
   } catch (err) { post({debug: {id, message: "whole-song loudness failed: " + (err && err.message || err)}}); }
   finally { st.measuring = false; }
+}
+
+// a stream front to back into the meter, a second of song per turn; rest(ms the last turn took) → ms until the next one
+async function meterAll(so, fs, lead, meter, rest, alive = () => true) {
+  let took = 0;
+  for (let at = 0; at < so.frames;) {
+    await new Promise(r => setTimeout(r, rest(took)));
+    if (!alive()) return false;
+    const t0 = Date.now(), n = Math.min(Math.round(fs), so.frames - at), {L, R} = LOUD.loudMix(so.render(n), fs, {lead: Math.max(0, lead - at / fs)});
+    meter.push(L, R);
+    at += n; took = Date.now() - t0;
+  }
+  return true;
+}
+// {level: {id, kind, files, shared, own, v, bytes, libs, n, secs, rate, budget, rest}} -> {level: {id, lufs, peak, ms}} or
+// {level: {id, error}}: the loudness of a song that is not playing yet (src/import/level-ahead.js), in a worker of its own.
+// Rendered as it will be when it plays, never held. It rests `rest` times as long as it worked: music plays beside it.
+export async function handleLevel(data, post) {
+  const {id, kind, files, shared, own, v, bytes, libs, n, secs, rate, budget, rest = 1} = data, t0 = Date.now();
+  try {
+    const R = RUNNERS[kind];
+    if (!R || !(R.streamRun || R.stream)) throw new Error("no stream for " + kind);
+    const M = await loadM(files, shared, own, v), parsed = R.parse(M)(bytes, libs);
+    let so, lead;
+    if (R.streamRun) { // mono where the player's own session would be (startFill, startRegisterWindow)
+      const B = budget || 2_000_000_000, stereo = !!R.stereo && !(R.stereoBudgetMin && B < R.stereoBudgetMin);
+      const plan = planChipRender({tracks: R.channels.length, seconds: secs, sampleRate: rate, channels: stereo ? 2 : 1, budget: B, canStream: true});
+      so = R.streamRun(M, parsed, n == null ? 1 : n, secs, {sampleRate: rate, monoOnly: !!R.stereo && (!stereo || (plan.mono && !plan.refuse))});
+      if (!so) throw new Error("no stream for " + kind + " (an older cached module set)");
+      if (so.dropHistory) so.dropHistory();
+      lead = so.leadSec;
+    } else {
+      const res = await R.run(M, parsed, undefined, secs, () => {});
+      so = R.stream(M, res, {sampleRate: rate}); lead = R.lead(M, res);
+    }
+    const meter = LOUD.loudMeter(so.sampleRate);
+    await meterAll(so, so.sampleRate, lead || 0, meter, took => Math.max(MEASURE_REST_MS, took * rest));
+    post({level: {id, ...meter.result(), ms: Date.now() - t0}});
+  } catch (err) { post({level: {id, error: String(err && err.message || err)}}); }
 }
 
 // {idle: {id}} -> {silent: {id, names}}: a state-only pass (no rendering)
@@ -960,6 +993,7 @@ if (typeof self !== "undefined") self.onmessage = async e => {
   if (e.data && e.data.want) { await handleWant(streamSessions, e.data.want, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.seek) { handleSeek(streamSessions, e.data.seek, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.measure) { await handleMeasure(streamSessions, e.data.measure, (m, t) => self.postMessage(m, t)); return; }
+  if (e.data && e.data.level) { await handleLevel(e.data.level, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.idle) { handleIdle(streamSessions, e.data.idle, (m, t) => self.postMessage(m, t)); return; }
   if (e.data && e.data.adopt) { handleAdopt(streamSessions, e.data.adopt, (m, t) => self.postMessage(m, t)); return; }
   const {id, kind, files, shared, own, v, bytes, libs, n, secs, rate, budget, title} = e.data;
