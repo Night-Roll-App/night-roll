@@ -108,7 +108,7 @@ export function lanesWanted() { return PLAYER && !!S.song && notesShown() === "l
 export function scopesPlace() { // Scopes over the notes, or not: S.scope.view is what shows, S.lanes.view what was chosen
   const on = PLAYER && notesShown() === "scopes", box = laneEl("playerscopes");
   S.scope.view = on ? "scopes" : "roll";
-  if (box) box.hidden = !on;
+  if (box && box.hidden !== !on) box.hidden = !on; // four times a second, song or no song: the same word again is work for the page (to-do #3977)
 }
 export function laneTap(ti) { // this voice alone; the one that is already alone: all of them again
   const cells = S.lanes.cells, alone = laneSolo() === ti;
@@ -152,8 +152,9 @@ export function lanesSync() { // the one place that shows, hides, lays out and r
   const box = laneEl("playerlanes"); if (!box) return;
   scopesPlace();
   const want = lanesWanted(), roll = laneEl("roll");
-  box.hidden = !want;
-  if (roll) roll.inert = want || S.scope.view === "scopes"; // the keyboard and VoiceOver do not land on notes nobody sees
+  if (box.hidden !== !want) box.hidden = !want;
+  const still = want || S.scope.view === "scopes";
+  if (roll && roll.inert !== still) roll.inert = still; // the keyboard and VoiceOver do not land on notes nobody sees
   if (S.lanes.over !== want) { S.lanes.over = want; if (!want) draw(); } // chrome.js draws no roll under the lanes: drawn again when they go
   if (!want) { lanesStop(); S.lanes.key = null; S.lanes.cells = []; lanesBar(); return; }
   const voices = laneVoices(), key = [S.songKey, S.playRate, ...voices.map(v => v.tis.map(t => t + ":" + ((S.song.tracks[t].notes || []).length)).join("+") + v.name + v.color)].join("|");
@@ -162,7 +163,12 @@ export function lanesSync() { // the one place that shows, hides, lays out and r
   lanesPaintState();
   const sheet = laneEl("playersheet"), run = S.playing && !document.hidden && !S.blind.on && !(sheet && sheet.classList.contains("on") && !(sheet.dataset && sheet.dataset.side)); // a column beside the notes covers nothing
   if (run && !S.lanes.raf) S.lanes.raf = requestAnimationFrame(lanesFrame);
-  else if (!run) { lanesStop(); lanesDraw(); }
+  else if (!run) { lanesStop(); const k = lanesPicture(); if (k !== S.lanes.drawn) { lanesDraw(); S.lanes.drawn = k; } }
+}
+// all that the picture of a song at rest hangs on: the same again needs no new one (the page back on screen does: a phone may have dropped it)
+function lanesPicture() {
+  const L = S.lanes, now = S.player.scrub ? S.player.scrub.sec : S.playing ? heardSec() : S.player.pausedAt || 0;
+  return [L.key, L.size, L.state, L.sec, L.top, L.vh, L.dpr, now, css("--text"), document.hidden].join("|");
 }
 function lanesStop() { if (S.lanes.raf) cancelAnimationFrame(S.lanes.raf); S.lanes.raf = 0; }
 function lanesFrame() { S.lanes.raf = requestAnimationFrame(lanesFrame); if (S.playing) lanesDraw(); }
@@ -219,6 +225,8 @@ function lanesPaintState() { // muted: the word, the crossed speaker and hollow 
 export function lanesDraw() {
   const canvas = laneEl("planecanvas"), g = canvas && canvas.getContext && canvas.getContext("2d");
   if (!g || !S.song || !S.lanes.cells.length) return;
+  S.lanes.drawn = null; // whoever drew it: lanesSync knows only its own picture
+  S.lanes.draws++;
   const {dpr, w, h, sec, top: y0, vh} = S.lanes, pps = w / sec, x0 = w * LANES_LINE;
   const now = S.player.scrub ? S.player.scrub.sec : S.playing ? heardSec() : S.player.pausedAt || 0;
   const from = now - x0 / pps, to = now + (w - x0) / pps, seg = S.playing && S.loopSeg && !S.loopSeg.spans && S.loopSeg.looped !== false ? S.loopSeg : null;
