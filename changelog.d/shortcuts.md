@@ -1,0 +1,1 @@
+- The keyboard shortcuts of the iPad and Mac app have a page of their own, with a search: keyboard-shortcuts.html. It is made from the app's own list, so it says what the app does.
