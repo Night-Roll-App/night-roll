@@ -4,6 +4,7 @@
 // gbs-chip, nes-chip and psx-voices run the real ones through the same pass).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createApp, makeFakeIdb } from "./harness.mjs";
 import { writeSongMidi } from "../tools/nsf/midi-write.mjs";
 
@@ -171,4 +172,15 @@ test("PlayStation songs read at revision 1 are asked once more and read again wh
   assert.deepEqual(log(app).sort(), ["ps1/torn 1", "ps1/torn 2", "ps2/held 1", "ps2/held 2"]);
   for (const [d, rev] of [["ps1/torn", 2], ["ps1/fine", 2], ["ps2/held", 1], ["ps2/right", 1]]) assert.equal((await stub(app, d, 1)).readRev, rev, d);
   assert.equal(await app.run("impReaderBackfill()"), 0, "once");
+});
+
+test("only what is opened or played is read again: the rest of the library waits, and the start of the app reads nothing (#3849)", async () => {
+  const app = await start({"n64/bbb": {n: 3, same: true, tables: true}, "n64/his": {n: 3, tables: true}});
+  app.run(`impReadWant("n64/his")`); await app.run("S.readAgain.run");
+  assert.deepEqual(log(app), ["n64/his 1", "n64/his 2", "n64/his 3"]);
+  assert.equal(app.run("S.readAgain.run"), null);
+  app.run("impReadTick()"); assert.equal(app.run("S.readAgain.run"), null);
+  app.run(`impReadWant("n64/bbb")`); await app.run("S.readAgain.run");
+  assert.deepEqual(log(app).slice(3), ["n64/bbb 1", "n64/bbb 2", "n64/bbb 3"], "the other album when it is opened");
+  assert.doesNotMatch(readFileSync(new URL("../src/player/player.js", import.meta.url), "utf8").replace(/^import .*$/gm, ""), /impReaderBackfill/, "the player never starts the whole library");
 });

@@ -42,7 +42,7 @@ import { folderPickable, pickFolder } from "../import/hub.js";
 import { inboxScan, inboxNoteSet, nativeImport } from "../import/hub.js";
 import { ARCHIVE_CREDIT } from "../import/archive.js";
 import { levelAheadTick, levelAheadWant } from "../import/level-ahead.js";
-import { impReaderBackfill, impReadDue, impReadFirst, impReadRoom, impReadSay, impReadTick, impReadWant } from "../import/read-again.js";
+import { impReadDue, impReadFirst, impReadRoom, impReadSay, impReadTick, impReadWant } from "../import/read-again.js";
 import { impCheckTick, impCheckBoot, impCheckNow, impCheckSay, impCheckLine } from "../import/import-check.js";
 import { impScreenLeave, impPlainGame, impPlayTarget, impRunning, impSheetClose, impSwapDue, impTrashList, impTrashUndo, impEffectsBackfill, impCreditsBackfill, impFileCredit, impPlayerPaint, impHeldLine, impHeldRetry, impHeldDismiss } from "../import/capture.js";
 import { playerHelpParse, playerHelpSearch } from "./help-corpus.js";
@@ -3180,7 +3180,7 @@ export function initPlayer1() {
   // songs imported before the effect verdict get it once (capture.js impEffectsBackfill); not under a running import
   setTimeout(() => kvOpen().then(() => { if (impRunning() || !songLS.absentIsGone()) { impCheckBoot(); return; } impEffectsBackfill().then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {})
     .then(() => impCreditsBackfill()).then(n => { if (n && $("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); }, () => {}) // then the composer credits (capture.js impCreditsBackfill: only while the song store is live)
-    .then(() => impReaderBackfill()).then(n => n && impEffectsBackfill().then(() => { if ($("playersheet").classList.contains("on") && S.player.tab === "library") playerSheetRender(); })).catch(() => {}).then(() => { impCheckBoot(); playerCheckPaint(); }); }), 3000); // then the N64, PlayStation and Game Boy songs an older reader read wrong (import/read-again.js)
+    .then(() => { impCheckBoot(); playerCheckPaint(); }); }), 3000); // songs an older reader read wrong wait until they are opened or played (import/read-again.js)
   // the Library opened while the song store was still opening says "Loading your library…": drawn again once it answers,
   // and when another tab of the web player changed the list
   const libRedraw = () => { if (libShown() && !(S.impQueue && !S.impQueue.done)) playerSheetRender(); };
