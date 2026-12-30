@@ -579,6 +579,7 @@
     {"name":"Transport: the tempo in a small box","state":"ipad-only","ipad":["tempo-down","tempo-field","tempo-up","tempo-set","tempo-more"],"differs":"iPad app on a Mac: a click on the tempo opens a box with the number. On an iPad and on the web it opens the annotation window.","right":"by-design","by":"read"},
     {"name":"Track menu: Mixer","state":"ipad-only","ipad":["vm.mixer"],"differs":"iPad: the track's menu opens the Mixer too. Web: View > Panels only.","right":"ipad","by":"read"},
     {"name":"File menu: heading Export and share","state":"ipad-only","ipad":["fm-export"],"differs":"iPad: a heading over the rows that send the song somewhere. Web: the same rows without it.","right":"ipad","by":"read"},
+    {"name":"Delete key with nothing selected: a line on the notes says so","state":"ipad-only","ipad":["delete-word"],"differs":"iPad and Mac app: the words stand on the notes for a moment and in the line at the bottom. Web: only the line at the bottom.","right":"ipad","by":"read"},
     {"name":"Instrument panel: the computer's keyboard plays the piano","state":"ipad-only","ipad":["inst-typed","vm-typed"],"differs":"iPad and Mac app: Type to play, or Command-K, turns the letters into piano keys. Web: the letters stay shortcuts.","right":"ipad","by":"read"}
   ]
 }
