@@ -28,7 +28,7 @@ import { volumeEvent } from "../audio/volume-log.js";
 import { play } from "../audio/transport.js";
 
 export const AHEAD_SONGS = 3; // of what is playing, before the open page's album: a list may hold many games
-export const AHEAD_REST = 1, AHEAD_REST_LONG = 3; // rests this many times as long as it worked; longer where the processor is shared with a song that streams, or the app is in the background
+export const AHEAD_REST = 1, AHEAD_REST_LONG = 3; // rests this many times as long as it worked; longer where the processor is shared with a song that streams, or the app is in the background, or nothing plays
 const AHEAD_LOOK_MS = 10000; // nothing was left to measure: looked at again this much later, or when he opens or plays something else
 
 export function levelAheadWant(dir) { if (PLAYER) S.levelAhead.dir = dir || ""; } // the album he opened
@@ -54,7 +54,8 @@ function aheadNext() {
   const want = k => !!k && k !== S.songKey && !a.tried.has(k) && !loudAlbumHas(k) && !impReadDue(k);
   const next = []; for (let i = 1; i <= Math.min(AHEAD_SONGS, list.length - 1); i++) next.push(list[(run.idx + i) % list.length][1]);
   let k = next.find(p => want(p) && isCaptureKey(p));
-  for (const dir of [a.dir, S.currentPath && folderOf(S.currentPath)]) k = k || (dir && aheadSongs(dir).find(want));
+  const few = d => S.playing ? aheadSongs(d) : aheadSongs(d).slice(0, AHEAD_SONGS); // nothing plays: a game that is only looked at gets its first songs, not an hour of work (to-do #3849)
+  for (const dir of [a.dir, S.currentPath && folderOf(S.currentPath)]) k = k || (dir && few(dir).find(want));
   a.idle = k ? null : {sig, at: Date.now()};
   return k || null;
 }
@@ -98,7 +99,7 @@ function aheadMeasure(k, src, c) {
     w.onmessage = e => { const m = e.data || {}; if (m.level) end(m.level); };
     w.onerror = err => end({error: err && err.message || "worker error"});
     const libs = {}; for (const [name, b] of Object.entries(src.libs)) libs[name] = b instanceof Uint8Array ? b : new Uint8Array(b);
-    const bytes = src.bytes instanceof Uint8Array ? src.bytes : new Uint8Array(src.bytes), rest = chip.stream || (typeof document !== "undefined" && document.hidden) ? AHEAD_REST_LONG : AHEAD_REST;
+    const bytes = src.bytes instanceof Uint8Array ? src.bytes : new Uint8Array(src.bytes), rest = chip.stream || !S.playing || (typeof document !== "undefined" && document.hidden) ? AHEAD_REST_LONG : AHEAD_REST;
     // copied, not handed over: the record keeps its own. The length, the rate and the budget are those it will play with
     w.postMessage({level: {id: k, kind: src.chip, files: c.files, shared: c.shared || [], own: c.own || [], v: chipBuster(), bytes, libs, n: src.n, secs: Math.ceil(src.secs + 1), rate: c.renderRate || (S.audio ? S.audio.sampleRate : 44100), budget: chipRenderBudget(), rest}});
   });

@@ -7,6 +7,10 @@
 //  A song that is due waits before it sounds (impReadFirst): the player renders its sound with today's reader, and that
 //  sound has other parts than the old notes, so its parts found no track, and the old notes played on plain synth voices
 //  (his iPhone, 2026-12-29: "way off", two songs the same). Cannot be read: it plays as it was, and nothing is claimed.
+//  In the app only what somebody asks for is read: the song they tap, the one after it, the game they open (`asked`). It
+//  read the whole library by itself at the start, and a phone with hundreds of songs due ran hot and hardly charged
+//  (to-do #3849). A song nobody plays loses nothing by waiting, for it is read before it sounds. The game that is open rests
+//  as long as it worked after each song nobody waits for.
 //  It rests while an import runs and while a song is being made ready to play, never because music plays; what is read
 //  is marked song by song (readRev), so the next start goes on from there.
 import { S } from "../state.js";
@@ -149,11 +153,12 @@ export function impReadWant(dir) {
   if (!PLAYER || !dir || !songLS.ready() || (r.want && r.want.dir === dir) || (r.want && r.want.key && impReadDue(r.want.key))) return;
   if (!importDraftKeys().some(k => folderOf(k) === dir && impReadDue(k))) return;
   r.want = {dir, key: null};
-  impReaderBackfill();
+  impReaderBackfill({asked: true});
 }
 // Before a song sounds. → true: go on (it is read, or it plays as it was); false: he took the tap back or tapped another
 // song. It counts as a play that waits: ▶ shows it, a second tap ends it. Nothing to read is a plain true, not a promise:
 // the caller opens the song in the tap's own task, or the last song's spot is drawn on this one's bar (album.js).
+const READ_REST_MOST_MS = 10000;
 export const READ_WAIT_MS = 25000, READ_SAY_MS = 350;
 export function impReadFirst(path, stale = () => false) {
   return !PLAYER || !songLS.ready() || !impReadDue(path) || readBusy() ? true : readFirst(path, stale);
@@ -165,7 +170,7 @@ async function readFirst(path, stale) {
   const gen = ++play.gen, t0 = Date.now();
   play.waiting = true;
   r.want = {dir: folderOf(path), key: path};
-  impReaderBackfill();
+  impReaderBackfill({asked: true});
   readCover(path);
   while (impReadDue(path) && r.run && !readBusy() && !stale() && play.gen === gen && Date.now() - t0 < READ_WAIT_MS) await new Promise(f => setTimeout(f, 60));
   const mine = play.gen === gen, late = impReadDue(path) && Date.now() - t0 >= READ_WAIT_MS;
@@ -208,17 +213,23 @@ export function impReadSay(dir) {
     + (!a.failed ? "" : a.failed === 1 ? " 1 could not be read again and plays as before." : " " + a.failed + " could not be read again and play as before.");
 }
 // from the player's tick: an import that held the reading up is over
-export function impReadTick() { const r = S.readAgain; if (r.held && !r.run && !readBusy()) impReaderBackfill(); }
+export function impReadTick() { const r = S.readAgain; if (r.held && !r.run && !readBusy()) impReaderBackfill({asked: r.asked}); }
 
 // → how many songs changed. One run at a time; a second call waits for the one under way
-export function impReaderBackfill() {
+// `asked`: only what somebody waits for or has open, then it ends. Else every album of the library (nothing in the app does that)
+export function impReaderBackfill({asked = false} = {}) {
   const r = S.readAgain;
-  if (!r.run) r.run = readRun().finally(() => { r.run = null; });
+  if (!r.run) {
+    r.asked = asked;
+    r.run = readRun(asked).finally(() => { r.run = null; });
+    if (asked) r.run.then(n => n && impEffectsBackfill()).catch(err => logDebug("read again: " + (err && err.message || err))); // their effect verdict is asked again
+  }
   return r.run;
 }
-async function readRun() {
+async function readRun(asked) {
   const r = S.readAgain, left = new Map(); // folder → its songs, the albums still to look at
-  r.held = false; r.skip.clear(); r.tried.clear();
+  r.held = false;
+  if (!asked) { r.skip.clear(); r.tried.clear(); } // asked: what could not be read is not tried again each time a game is opened
   for (const k of importDraftKeys()) if (homes().some(h => k.startsWith(h)) && dueTo(k, revTo(k))) { const f = folderOf(k); if (!left.has(f)) left.set(f, []); left.get(f).push(k); }
   const order = readOrder(left);
   let done = 0, a = null, faults = 0; // a: the album in hand
@@ -240,6 +251,7 @@ async function readRun() {
       if (!(t && t.key && t.key === S.currentPath) && (S.levelAhead.run || (!t && S.levelAhead.due))) { await new Promise(f => setTimeout(f, 200)); continue; }
       // a song is being made ready to play: the phone's processor is that song's now, unless it is this one he waits for
       if (!(t && t.key && t.key === S.currentPath) && (play.waiting || Date.now() < r.pause || (chip.rendering && chip.rendering === S.songKey))) { await new Promise(f => setTimeout(f, 200)); continue; }
+      if (!t && !a && asked) return done;
       if (!t) t = a ? {dir: a.dir, key: null} : {dir: await order(() => !!aim() || readBusy()), key: null};
       if (t.dir === undefined) return done; // every album was looked at
       if (t.dir === null) continue; // someone asked while the order was made
@@ -253,11 +265,16 @@ async function readRun() {
       if (at > 0) album.todo = album.todo.slice(at).concat(album.todo.slice(0, at)); // and on from there
       try {
         if (album.todo.length) {
-          const k = r.song = album.todo[0], what = await readSong(album, k, abort).finally(() => { r.song = null; });
+          const began = performance.now(), k = r.song = album.todo[0], what = await readSong(album, k, abort).finally(() => { r.song = null; });
           if (what === "full") return done; // no room for its notes: tried at the next start
           album.todo.shift();
           if (what === "changed") done++;
           album.told.done++; if (what === "changed") { album.told.changed++; album.told.wrong = true; } else if (what === "failed") album.told.failed++;
+          if (asked && !t.key) for (const until = performance.now() + Math.min(READ_REST_MOST_MS, performance.now() - began); performance.now() < until && !readBusy();) {
+            const next = aim();
+            if (next && next.key) break;
+            await new Promise(f => setTimeout(f, 60));
+          }
           continue;
         }
         done += await readClose(album, abort);

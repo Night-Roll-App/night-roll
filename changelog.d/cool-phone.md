@@ -1,0 +1,1 @@
+- **Retro Player no longer heats up your phone while nothing plays:** after an update it read your whole library again by itself. Now it reads a game's songs again only when you open or play that game. (to-do #3849)
