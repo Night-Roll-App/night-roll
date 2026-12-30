@@ -6,4 +6,5 @@
    ["expect", "panel", "=", "settings"],
    ["tap", "Settings: tabs > github"],
    ["shows", "Settings: GitHub token and check > check"],
-   ["shows", "settingssheet: owner/repo — a GitHub repo of yours (cfgsongsrepo)"]]}
+   ["shows", "settingssheet: owner/repo — a GitHub repo of yours (cfgsongsrepo)"],
+   ["shows", "Settings: games repository > place"]]}

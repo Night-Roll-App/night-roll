@@ -254,6 +254,7 @@ Start from the song "tune".
 3. Tap  Settings: tabs > github.
    - Then  Settings: GitHub token and check > check  is on screen.
    - Then  settingssheet: owner/repo — a GitHub repo of yours (cfgsongsrepo)  is on screen.
+   - Then  Settings: games repository > place  is on screen.
 
 ## Settings, Other has text size, keep pitch and the note tap switch
 
