@@ -970,7 +970,9 @@ export function playerProgress() {
   const scrub = S.player.scrub;
   const pos = !S.song ? 0 : scrub ? scrub.sec : S.playing ? heardSec() : (S.player.pausedAt || 0);
   const at = dur ? Math.max(0, Math.min(pos, dur)) : 0;
-  el.textContent = dur ? fmtClock(at) + " / " + fmtClock(dur) : "";
+  // only what changed is written: this runs twice a second also while nothing plays, and writing the same words again made
+  // the page lay itself out and paint each time, behind the Library too (to-do #3977)
+  sayOnce(el, dur ? fmtClock(at) + " / " + fmtClock(dur) : "");
   const f = dur ? at / dur : 0;
   const bar = $("playerprog"), lp = $("pscrubpos"), lr = $("pscrubrem");
   // the bar slides (.5 s, css) only for the step a playing song makes between polls; a new song, a loop wrap or a seek
@@ -980,15 +982,18 @@ export function playerProgress() {
   const was = S.player.shown, key = S.currentPath || "";
   if (bar && was && (was.key !== key || at < was.sec - 0.05 || at > was.sec + PLAYER_BAR_SLIDE_SEC)) playerBarSnap(bar);
   S.player.shown = {key, sec: at};
-  if (document.body && document.body.style) document.body.style.setProperty("--pprog", f.toFixed(4));
-  if (lp) lp.textContent = fmtClock(at);
-  if (lr) lr.textContent = dur ? "−" + fmtClock(dur - Math.floor(at)) : "";
+  const st = document.body && document.body.style, frac = f.toFixed(4);
+  if (st && !(st.getPropertyValue && st.getPropertyValue("--pprog") === frac)) st.setProperty("--pprog", frac);
+  if (lp) sayOnce(lp, fmtClock(at));
+  if (lr) sayOnce(lr, dur ? "−" + fmtClock(dur - Math.floor(at)) : "");
   if (bar) {
-    bar.setAttribute("aria-valuemax", String(Math.floor(dur)));
-    bar.setAttribute("aria-valuenow", String(Math.floor(at)));
-    bar.setAttribute("aria-valuetext", dur ? fmtClock(at) + " of " + fmtClock(dur) : "no song");
+    attrOnce(bar, "aria-valuemax", String(Math.floor(dur)));
+    attrOnce(bar, "aria-valuenow", String(Math.floor(at)));
+    attrOnce(bar, "aria-valuetext", dur ? fmtClock(at) + " of " + fmtClock(dur) : "no song");
   }
 }
+function sayOnce(el, text) { if (el.textContent !== text) el.textContent = text; }
+function attrOnce(el, name, v) { if (el.getAttribute(name) !== v) el.setAttribute(name, v); }
 // ---- the scrubber (Josh, iPhone, 2026-11-29: "a circle on the head that I could grab and drag forward or
 // backwards"): the dock's bar is a slider over the whole song. Drag the thumb or tap anywhere on the bar; the song
 // seeks once, where the finger lifts — a seek per move would restart the console's render on every pixel. While the

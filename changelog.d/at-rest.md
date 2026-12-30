@@ -1,0 +1,1 @@
+- Retro costs less battery while nothing plays: the time, the position and the voices' lanes are written and drawn only when they change, not two to four times a second.
