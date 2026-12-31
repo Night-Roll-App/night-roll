@@ -287,6 +287,34 @@ test("Super Nintendo songs on a device: one whose notes stood octaves low is rea
   assert.equal(await app.run("impReaderBackfill()"), 0, "once");
 });
 
+test("a full store: a song that cannot be marked as looked at still plays, and is not run again at every play; it is asked at the next start (#4103)", async () => {
+  for (const [b, bytes] of [["right", makeTestSPC()], ["low", makeTestSPC({sample: BROKEN.pcm, loopStart: BROKEN.loopStart, rootHz: 32000 / 66})]]) {
+    const app = await createApp({edition: "player", idb: makeFakeIdb()}), M = {}, k = "albums/snes/made-up/" + b + ".mid";
+    app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout;
+    for (const f of ["spc/spc", "nsf/notes", "nsf/midi-write", "spc/notes"]) Object.assign(M, await import("../tools/" + f + ".mjs"));
+    let looks = 0; M.spcRepitched = async cap => { looks++; return spcRepitched(cap); };
+    app.context.__M = M; app.context.__b = bytes;
+    app.run("chipModules.cache = Object.assign(chipModules.cache || {}, {spc: __M}); S.capWorkerOff = true");
+    await app.run(`(async () => {
+      await kvOpen();
+      draftWrite("${k}", {savedStamp: 0, dirty: true, title: "His", order: 1, capture: true, notesRev: 1, ppq: 96, timesig: [4, 4], tempos: [{tick: 0, sec: 0, usq: 500000}], tracks: [{name: "voice0", notes: [{t: 0, d: 96, p: 15, v: 90, ch: 0}]}]});
+      await idbNsfPut("made-up", null, {${b}: {n: 1, secs: 4, bytes: __b}}, "spc", {});
+      globalThis.__set = songLS.setItem; globalThis.__refused = 0;
+      songLS.setItem = () => { __refused++; const e = new Error("The quota has been exceeded."); e.name = "QuotaExceededError"; throw e; };
+      S.played = []; play = Object.assign(async () => { S.played.push(S.songKey); }, {gen: 0}); stop = () => {}; updateChipBtnImpl = async () => {}; playGateWait = async () => {};
+    })()`);
+    for (let n = 1; n <= 3; n++) {
+      await app.run(`playerQueueStart([["His", "${k}"]], 0)`); await app.run("S.readAgain.run");
+      assert.deepEqual([app.run("S.played.length"), app.run("S.played.at(-1)"), looks], [n, k, 1], b + ", play " + n);
+      assert.doesNotMatch(app.run("S.infoFull || ''"), /couldn't|quota/i);
+    }
+    assert.ok(app.run("__refused") > 0, "the mark was refused");
+    app.run("songLS.setItem = __set"); // room again: the whole pass, as at a start
+    await app.run("impReaderBackfill()");
+    assert.deepEqual([looks, app.run(`JSON.parse(songLS.getItem(draftStoreKey("${k}"))).readRev`)], [2, 1], b);
+  }
+});
+
 test("dumped KON register is a pending key-on; dumped ENVX alone is not a note", () => {
   // Every real set is dumped at the song's first KON write: the register
   // file holds KON bits with ENVX still 0. SPC players (blargg's

@@ -280,7 +280,7 @@ async function readRun(asked) {
       try {
         if (album.todo.length) {
           const began = performance.now(), k = r.song = album.todo[0], what = await readSong(album, k, abort).finally(() => { r.song = null; });
-          if (what === "full") return done; // no room for its notes: tried at the next start
+          if (what === "full") { r.tried.add(k); return done; } // no room for its notes: tried at the next start, not at every play till then
           album.todo.shift();
           if (what === "changed") done++;
           album.told.done++; if (what === "changed") { album.told.changed++; album.told.wrong = true; } else if (what === "failed") album.told.failed++;
