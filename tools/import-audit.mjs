@@ -58,7 +58,16 @@ export const CATEGORY_SHARE = 0.03; // missing/extra frames above this share of 
 // A reference renderer per chip kind: render(path, secs, muteMask) -> {l, r, rate}, or all(bin, path, secs, track) ->
 // {mix, voices} from one run. To add a chip: a reference emulator that can mute voices, and its voice count.
 // highpass: the console's own output filter, which game-music-emu leaves out: without it every note leaves a rumble under
-// 90 Hz behind that counts as sound the app does not have.
+// 90 Hz behind that counts as sound the app does not have. It has a weak filter of its own instead (every sample keeps
+// 255/256 of the sum), and that one alone rang on for 60 ms after a note, 45 dB up: in a song of short notes each third
+// frame was "missing" (#3907). consoleFilter undoes it and puts the console's in its place.
+const GME_KEEPS = 1 - 1 / 256;
+export function consoleFilter(x, highpass, rate, keeps = GME_KEEPS) {
+  const k = Math.exp(-2 * Math.PI * highpass / rate);
+  let was = 0, y = 0;
+  for (let i = 0; i < x.length; i++) { const v = x[i]; y = k * y + v - keeps * was; was = v; x[i] = y; }
+  return x;
+}
 const gmeRef = (voices, highpass = 0) => ({
   voices, rate: 32000, unpitched: [3], // the noise channel: no pitch to compare
   bin: () => process.env.NR_REF_GME || path.join(homedir(), ".night-roll-ref", "refgme"),
@@ -69,16 +78,20 @@ const gmeRef = (voices, highpass = 0) => ({
       execFileSync(bin, [file, String(track), String(secs), "32000", out], {stdio: ["ignore", "pipe", "pipe"]});
       const b = readFileSync(out), n = Math.floor(secs * 32000), parts = [];
       for (let at = 0; at + n * 4 <= b.length; at += n * 4) { const x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = (b.readInt16LE(at + i * 4) + b.readInt16LE(at + i * 4 + 2)) / 65536; parts.push(x); }
-      if (highpass) for (const x of parts) { const k = Math.exp(-2 * Math.PI * highpass / 32000); let was = 0, y = 0; for (let i = 0; i < x.length; i++) { const v = x[i]; y = k * (y + v - was); was = v; x[i] = y; } }
+      if (highpass) for (const x of parts) consoleFilter(x, highpass, 32000);
       return {mix: parts[0], voices: parts.slice(1, 1 + voices)};
     } finally { rmSync(tmp, {recursive: true, force: true}); }
   },
 });
 export const REFS = {
+  // lows: what lies under this many Hz is taken from both sides before they are held against each other. A Game Boy channel
+  // swings between nothing and its volume, so every drum begins with a step of half its volume; the emulator swings it
+  // evenly about zero and has no step. In noise clocked far above what is heard the step is louder than the hiss, and
+  // right drums were "too loud" (#3907).
   // maxLag 0: both start an NES song at the same moment, so a repeated bar is never taken for a shift
-  nsf: {...gmeRef(5, 90), maxLag: 0}, gbs: gmeRef(4), // voices in RUNNERS' own order: pulse, pulse, triangle / wave, noise, (samples)
+  nsf: {...gmeRef(5, 90), maxLag: 0}, gbs: {...gmeRef(4), lows: 120}, // voices in RUNNERS' own order: pulse, pulse, triangle / wave, noise, (samples)
   spc: {
-    voices: 8, rate: 32000,
+    voices: 8, rate: 32000, handsOut: true, // its drivers give a note to whichever voice is quietest at that moment
     bin: () => process.env.NR_REF_SPC || path.join(homedir(), ".night-roll-ref", "refspc"),
     render(bin, file, secs, mask) {
       const tmp = mkdtempSync(path.join(tmpdir(), "nr-ref-"));
@@ -183,8 +196,29 @@ function sampleLag(a, b, center, maxLag, win) { // sample lag of b against a nea
 function shiftBy(x, lag) { const y = new Float32Array(x.length); for (let i = 0; i < y.length; i++) { const j = i + lag; y[i] = j >= 0 && j < x.length ? x[j] : 0; } return y; }
 const median = xs => { if (!xs.length) return null; const s = [...xs].sort((x, y) => x - y); return s[s.length >> 1]; };
 
+// The same notes on other voices. Some Super Nintendo drivers read every voice's level off the chip and give the next note
+// to the quietest. Two voices dying away are often level, and which one is lower then hangs on where the chip's own step
+// counter stood when the game was switched on: a console does not hand them out alike twice, and the emulator we compare
+// with starts that counter at a place of its own. So where voices disagree, each moment is held against the other as a
+// set: a note counts when some voice of ours plays it, at its pitch and within MATCH_DB. A note that is missing, extra,
+// at another pitch or another level still finds no partner. → per cent of the notes that found theirs
+export function sameNotes(rv, ov, {F, nF, floor, gain, rate}) {
+  const rD = rv.map(x => frameDb(x, F)), oD = ov.map(x => frameDb(x, F));
+  let act = 0, ok = 0;
+  for (let f = 0; f < nF; f += 5) {
+    const c = f * F + (F >> 1), rs = rv.map((x, v) => v).filter(v => rD[v][f] > floor), os = ov.map((x, u) => u).filter(u => oD[u][f] - gain > floor);
+    if (!rs.length && !os.length) continue;
+    const spec = new Map(), at = (x, k) => { if (!spec.has(k)) spec.set(k, logSpec(power(x, c), rate)); return spec.get(k); };
+    const fits = rs.map(v => os.filter(u => Math.abs(oD[u][f] - gain - rD[v][f]) <= MATCH_DB && (rD[v][f] <= floor + 10 || Math.abs(bestShift(at(rv[v], "r" + v), at(ov[u], "o" + u))) < STEPS / 2)));
+    const held = new Map(), place = (i, seen) => fits[i].some(u => !seen.has(u) && (seen.add(u), !held.has(u) || place(held.get(u), seen)) && (held.set(u, i), true));
+    let n = 0; for (let i = 0; i < rs.length; i++) if (place(i, new Set())) n++;
+    ok += n; act += rs.length + os.length - n;
+  }
+  return act ? Math.round(100 * ok / act) : 100;
+}
+
 // ref/ours: {mix: Float32Array, voices: [Float32Array|null]} at one rate
-export function compareRenders(ref, ours, rate, {unpitched = [], maxLag = 25} = {}) {
+export function compareRenders(ref, ours, rate, {unpitched = [], maxLag = 25, handsOut = false} = {}) {
   const F = Math.round(FRAME_SEC * rate);
   const rM = frameDb(ref.mix, F), oM0 = frameDb(ours.mix, F);
   const peak = Math.max(...rM), floor = Math.max(peak - FLOOR_BELOW_PEAK_DB, -90);
@@ -261,6 +295,7 @@ export function compareRenders(ref, ours, rate, {unpitched = [], maxLag = 25} = 
     timbreDb: lsd.length ? +(lsd.reduce((s, x) => s + x, 0) / lsd.length).toFixed(1) : 0,
     missing: act ? miss / act : 0, extra: act ? extra / act : 0, voices,
   };
+  if (handsOut && res.score < 90 && ref.voices.every((v, i) => v && ours.voices[i])) res.anyVoice = sameNotes(ref.voices, ours.voices.map(shift), {F, nF, floor, gain, rate});
   res.reasons = reasonsOf(res);
   return res;
 }
@@ -342,6 +377,7 @@ export async function matchSong(kind, R, M, bytes, ext, secs, track, refBin = nu
     const p = path.join(tmp, "song" + ext);
     writeFileSync(p, sameSpeed(kind, bytes));
     const r = renderRef(ref, refBin || ref.bin(), p, secs, track), o = await renderOurs(R, M, bytes, secs, ref.rate, track);
+    if (ref.lows) for (const x of [r.mix, ...r.voices, o.mix, ...o.voices]) if (x) consoleFilter(x, ref.lows, ref.rate, 1);
     return compareRenders(r, o, ref.rate, ref);
   } finally { rmSync(tmp, {recursive: true, force: true}); }
 }

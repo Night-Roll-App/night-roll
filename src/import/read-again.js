@@ -54,8 +54,11 @@ import { impCheckStale } from "./import-check.js";
 // channel with notes before its first program played program 0, not its own number; a bank past the program's stated size.
 // PlayStation 2 (#3700, its first revision): every game with Square's driver lost its held notes (the loop point of a
 // sample stands in the bank's table, not in the sample), and a rip can name the wrong bank of its set.
-export const IMP_READ_REV = 1, IMP_N64_REV = 3, IMP_PSX_REV = 2;
-export const readRevOfChip = c => c === "usf" ? IMP_N64_REV : c === "psf" ? IMP_PSX_REV : IMP_READ_REV;
+// PlayStation revision 3 and PlayStation 2 revision 2 (#3907): the notes of a smooth low sample stood octaves too high in
+// the roll, and those of a sample with a rate of its own (PlayStation 2) up to two; the sound was right. Only the songs
+// with such a note are read again.
+export const IMP_READ_REV = 1, IMP_N64_REV = 3, IMP_PSX_REV = 3, IMP_PS2_REV = 2;
+export const readRevOfChip = c => c === "usf" ? IMP_N64_REV : c === "psf" ? IMP_PSX_REV : c === "psf2" ? IMP_PS2_REV : IMP_READ_REV;
 const impReadOnce = async (sess, bytes, parsed, slot, secs, stated, abort) => {
   const w = await capWorkerCapture(sess, {bytes, fileName: "", slot, secs, stated}, () => {}, abort);
   return w ? w.cap : captureChipTrack(sess.chip, sess.M, parsed, slot, secs, null, stated);
@@ -120,12 +123,12 @@ export const IMP_LEFT_REV = 2; // a Game Boy song of an album whose left-out son
 export const IMP_READ_AGAIN = { // chip → how its stored songs are asked. rev: the reader's own word on one song, the revision that first read its kind right, 0 = always was;
   // again: the song's new capture, or "same"; left: the songs its import left out, to: the revision a song has after both; ready: false = an older module still in the browser's cache, asked next launch
   usf: {ext: ".miniusf", libs: true, whole: true, rev: async (M, x, libs) => M.sequenceOfSet(M.loadUSF([x, ...Object.values(libs)])).res.readRev || 0},
-  psf: {ext: ".minipsf", ready: M => !!M.wholeSamples, rev: async (M, x, libs) => {
+  psf: {ext: ".minipsf", ready: M => !!M.rootOfSample, rev: async (M, x, libs) => {
     const chain = await M.loadPSFChain(x.bytes, n => { const f = M.libLookup(libs, n); if (!f) throw new Error("no library file " + n); return f.bytes; }, {name: x.name, inflate: psfInflater()});
     const {ram, ranges} = M.assembleRam(chain);
     return M.psfSong(ram, ranges, x.name).readRev || 0;
   }},
-  psf2: {ext: ".minipsf2", ready: M => !!M.bankOfNotes, rev: async (M, x, libs) => {
+  psf2: {ext: ".minipsf2", ready: M => !!M.rootOfSample, rev: async (M, x, libs) => {
     const chain = await M.loadPSF2Chain(x.bytes, n => { const f = M.libLookup(libs, n); if (!f) throw new Error("no library file " + n); return f.bytes; }, {name: x.name, inflate: psfInflater()});
     return (await M.ps2Song(M.mergePSF2(chain), chain.find(s => s.name === x.name), {inflate: psfInflater()})).readRev || 0;
   }},

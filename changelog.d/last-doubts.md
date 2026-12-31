@@ -1,0 +1,3 @@
+- PlayStation 1 and 2: low, smooth instruments no longer stand octaves too high in the roll. The songs it changes are read again by themselves. Their sound was right and stays the same.
+- NES: very short notes in some games are as long as on the console; they were cut to about half.
+- The library test no longer doubts songs whose voices are only handed out in another order, or Game Boy drums that are right.

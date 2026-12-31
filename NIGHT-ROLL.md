@@ -10383,6 +10383,25 @@ to 4 % faster or slower than the tempo in the file; the capture keeps the file's
   blanked** is found by the samples the song plays, when they fit in one place only (`vab.mjs findPlayedVB`).
 - Read again on a device: PlayStation revision 2, PlayStation 2 revision 1, only the songs these change (`readRev`).
 
+### The last doubts of the library test (2026-12-31, #3907)
+
+- **A smooth low sample stood octaves too high in the roll** (PlayStation 1 and 2; the sound was right). The search for a
+  sample's period began at 20 samples, and a smooth sample still resembles itself there: the answer was 2205 Hz whatever
+  it played. `vab.mjs rootOfSample` begins where the likeness first crosses zero. A PlayStation 2 bank also gives each
+  sample a rate of its own, and the period was read as if all were 44100 Hz. In a strike
+  or a drifting noise only the drift is found, octaves under the note the bank names: there the bank's note stands
+  (`notes.mjs seqNotes`). `was` is the older readers' answer: a song
+  with a note it changes is marked (`result.repitched`) and read again: PlayStation revision 3, PlayStation 2 revision 2.
+- **NES, 5-step frame counter**: 37282 cycles, not five times 1/240 s. Six cycles decide whether a note of length 2 begun
+  right on a step ends a clock early (`nsf/apu-render.mjs STEP5`). Sound only.
+- **The comparison itself** (`tools/import-audit.mjs`): `consoleFilter` undoes game-music-emu's own bass filter on the NES;
+  `lows` leaves the step a Game Boy drum begins with out of both sides; `sameNotes` holds Super Nintendo voices against
+  each other as a set (`anyVoice`), for a driver gives the next note to the quietest voice, and that hangs on the moment
+  the console was switched on.
+- **Left, with the reason**: a Super Nintendo sample that is a recorded chord has no one pitch, its loop length is taken for
+  one, and its lowest notes fall under the roll. A song that is quiet but for one loud moment stays quiet: its gain ends
+  at `LOUD_PEAK_CAP`.
+
 ## N64: a song driver with one row per song (Mario Party 2 and 3, 2026-12-28, #3675)
 
 Both albums came in as one song 81 and 83 times. The rips' files each set one register (a0 at the parked PC:

@@ -118,6 +118,9 @@ test("the exact comparison names what differs", () => {
   const drums = {score: 50, driftMs: 0, voices: [v(), v({voice: 3, match: 0.1, extra: 0.8, balanceDb: 14})]};
   const x = exactFaults([good, drums, drums], names);
   assert.deepEqual([x.low, x.n, x.bad, x.why], [2, 3, true, [{id: "x-drums-loud", songs: 2}]]);
+  const other = {...drums, voices: [v({match: 0.4, missing: 0.5})]};
+  assert.equal(exactFaults([other, other], names).low, 2);
+  assert.equal(exactFaults([{...other, anyVoice: 95}, {...other, anyVoice: 60}], names).low, 1, "the same notes on other voices are no fault");
   assert.equal(exactFaults([{error: "x"}], names), null);
   assert.equal(exactFaults([good, good], names).bad, false);
 });

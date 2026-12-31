@@ -33,6 +33,7 @@ export const LIMITS = {
   voiceShare: 0.05,     // … that holds this share of the song's notes
   noteless: 0.6,       // share of the sounding time with no note written (an echo rings on after its note)
   badShare: 0.25,       // an album is bad when this share of its songs is wrong
+  sameNotes: 90,        // … unless this much of it is there on other voices (tools/import-audit.mjs sameNotes)
   exactScore: 70,       // a song that agrees with the exact emulator less than this (per cent of its sounding time) differs
 };
 
@@ -270,7 +271,7 @@ export function exactFaults(list, names, L = LIMITS) {
   // slides by a frame: from it only a lost voice, a wrong pitch and a wrong speed count, and on the Game Boy loud noise.
   const nes = names.includes("dpcm"), exact = names[0] === "voice0", lost = exact ? 0.2 : 0.35;
   let low = 0, unsure = 0;
-  const under = rows.filter(r => r.score < L.exactScore), count = new Map(), add = id => count.set(id, (count.get(id) || 0) + 1);
+  const under = rows.filter(r => r.score < L.exactScore && !(r.anyVoice >= L.sameNotes)), count = new Map(), add = id => count.set(id, (count.get(id) || 0) + 1);
   for (const r of under) {
     const vs = r.voices.filter(v => v && v.sounding > 25), tuned = vs.filter(v => !/noise|dpcm/.test(names[v.voice])), hits = vs.filter(v => /noise|dpcm/.test(names[v.voice]));
     let named = false; const say = id => { add(id); named = true; };
