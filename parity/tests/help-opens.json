@@ -1,0 +1,6 @@
+{"name": "Help opens the manual",
+ "song": "tune",
+ "steps": [
+   ["expect", "panel", "=", "none"],
+   ["tap", "Help: the manual > open"],
+   ["expect", "panel", "=", "help"]]}
