@@ -68,7 +68,8 @@ export async function bankOfNotes(files, named, notes, inflate) {
 }
 
 // readRev: 1 = an older reader played this song otherwise (src/import/read-again.js): a held note stopped after one pass
-// of its sample (wd.mjs, loop start), or the bank was the wrong one.
+// of its sample (wd.mjs, loop start), or the bank was the wrong one. 2 = its notes stood at another
+// pitch in the roll (psx/vab.mjs rootOfSample, and a sample's own rate).
 export async function ps2Song(files, miniSource, {inflate = null} = {}) {
   const warnings = [];
   const ini = await readIni(files, miniSource, inflate);
@@ -101,7 +102,7 @@ export async function ps2Song(files, miniSource, {inflate = null} = {}) {
       const num = flag => { const v = iniArg(ini, flag); return v != null && /^-?\d+$/.test(v) ? +v : null; };
       result.ps2 = {kind: "sq", reverb: {mode: num("-r"), depth: num("-d")}};
       (result.seq.warnings || (result.seq.warnings = [])).push(...warnings);
-      return {kind: "sq", result, bank, renderable: !!bank, why: bank ? null : "no HD/BD bank in this image", readRev, warnings, source: {sq: sName, hd, bd}};
+      return {kind: "sq", result, bank, renderable: !!bank, why: bank ? null : "no HD/BD bank in this image", readRev: result.repitched ? 2 : readRev, warnings, source: {sq: sName, hd, bd}};
     }
   }
   // Square Enix's own driver (see module header): a mini carrying a ".bgm"
@@ -137,7 +138,7 @@ export async function ps2Song(files, miniSource, {inflate = null} = {}) {
       const result = bgmNotes(seq, {vab: bank});
       result.ps2 = {kind: "bgm"};
       (result.seq.warnings || (result.seq.warnings = [])).push(...warnings);
-      return {kind: "bgm", result, bank, renderable: !!bank, why: bank ? null : "no WD bank in this image", readRev: bank && result.notes.some(n => tonesFor(bank, n.program, n.key).some(t => bank.vags[t.vag].loop > 0)) ? 1 : 0, warnings, source: {bgm: entry.path, wd: wdName}};
+      return {kind: "bgm", result, bank, renderable: !!bank, why: bank ? null : "no WD bank in this image", readRev: result.repitched ? 2 : bank && result.notes.some(n => tonesFor(bank, n.program, n.key).some(t => bank.vags[t.vag].loop > 0)) ? 1 : 0, warnings, source: {bgm: entry.path, wd: wdName}};
     }
   }
   throw new Error("no PS2 sequence data found in this image — a driver Night Roll cannot read yet");

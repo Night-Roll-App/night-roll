@@ -10,7 +10,7 @@ import { existsSync, readFileSync, readdirSync, mkdtempSync, rmSync } from "node
 import { tmpdir, homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { compareRenders, matchFiles, REFS } from "../tools/import-audit.mjs";
+import { compareRenders, consoleFilter, matchFiles, matchSong, REFS } from "../tools/import-audit.mjs";
 import { parseSPC, createSpcRun } from "../tools/spc/spc.mjs";
 import { createSpcStream } from "../tools/spc/apu-render.mjs";
 
@@ -43,6 +43,40 @@ test("import-audit scoring: the same song scores 100 with no reasons; a level di
   r = compareRenders(ref, song([voice(MEL, SECS).map(x => x / 4), voice(BASS, SECS).map(x => x / 4)]), RATE);
   assert.equal(r.score, 100, "still the same notes");
   assert.deepEqual(r.reasons, ["loudness"], "−12 dB is a loudness fault");
+});
+
+test("import-audit scoring: the same notes on other voices are the same notes where a driver hands its voices out; a missing or a wrong one is not pardoned (#3907)", () => {
+  const even = MEL.filter((_, i) => i % 2 === 0), odd = MEL.filter((_, i) => i % 2), swap = (a, b) => a.map((x, i) => i % 3 ? x : b[i]);
+  const ref = song([voice(even, SECS), voice(odd, SECS), voice(BASS, SECS)]), opts = {handsOut: true};
+  const other = song([voice(swap(even, odd), SECS), voice(swap(odd, even), SECS), voice(BASS, SECS)]);
+  let r = compareRenders(ref, other, RATE, opts);
+  assert.ok(r.score < 70, "voice by voice it is another song: " + r.score);
+  assert.ok(r.anyVoice >= 98, "moment by moment it is the same: " + r.anyVoice);
+  assert.equal(compareRenders(ref, other, RATE).anyVoice, undefined, "a console whose voices are fixed is not asked");
+  r = compareRenders(ref, song([voice(swap(even, odd), SECS), voice(swap(odd, even).filter((_, i) => i % 2), SECS), voice(BASS, SECS)]), RATE, opts);
+  assert.ok(r.anyVoice < 90, "missing notes: " + r.anyVoice);
+  r = compareRenders(ref, song([voice(swap(even, odd), SECS, {ratio: 2 ** (1 / 12)}), voice(swap(odd, even), SECS), voice(BASS, SECS)]), RATE, opts);
+  assert.ok(r.anyVoice < 90, "a semitone off: " + r.anyVoice);
+});
+
+test("consoleFilter: the emulator's own weak filter does not ring on after a note (#3907)", () => {
+  // a pulse that stands on one side of zero, as the console's does, through a filter that keeps 255/256
+  const n = RATE / 2, end = RATE / 5, dc = Float32Array.from({length: n}, (_, i) => i < end && i % 64 < 32 ? 0.3 : 0), y = new Float32Array(n);
+  for (let i = 0, was = 0, o = 0; i < n; i++) { o = o * (1 - 1 / 256) + dc[i] - was; was = dc[i]; y[i] = o; }
+  const level = x => { let m = 0; for (let i = end + 640; i < end + 1280; i++) m = Math.max(m, Math.abs(x[i])); return m; };
+  const want = Float32Array.from(dc); for (let i = 0, was = 0, o = 0; i < n; i++) { o = Math.exp(-2 * Math.PI * 90 / RATE) * o + dc[i] - was; was = dc[i]; want[i] = o; }
+  const got = consoleFilter(y, 90, RATE);
+  assert.ok(got.every((v, i) => Math.abs(v - want[i]) < 1e-4), "exactly the console's filter");
+  assert.ok(level(got) < 1e-3 * 3, "silent 20 ms after the note: " + level(got));
+});
+
+test("Game Boy drums of the fastest noise are no louder than the reference's: the step they begin with is the console's own (#3907)", {skip: !existsSync(REFS.gbs.bin()) && "no reference build (tools/chip-ref/build.sh)"}, async () => {
+  const { RUNNERS } = await import("../tools/chip-worker.mjs"), { makeScriptGBS } = await import("../tools/gbs/make-test-gbs.mjs"), M = {};
+  for (const m of ["gbs/gbs", "gbs/apu-render", "nsf/midi-write", "nsf/notes", "gbs/notes"]) Object.assign(M, await import("../tools/" + m + ".mjs"));
+  const log = [[1, 0xFF25, 0xFF], [1, 0xFF17, 0x80], [1, 0xFF18, 0], [1, 0xFF16, 0x80], [1, 0xFF19, 0x86]];
+  for (let f = 5; f < 110; f += 6) log.push([f, 0xFF21, 0x61], [f, 0xFF22, 0x00], [f, 0xFF23, 0x80]);
+  const r = await matchSong("gbs", RUNNERS.gbs, M, makeScriptGBS(log), ".gbs", 2, 1), n = r.voices[3];
+  assert.ok(Math.abs(n.balanceDb) < 4 && n.match > 0.9, "noise: " + JSON.stringify(n));
 });
 
 test("import-audit scoring: dropped notes → missing notes; an octave → octave; late start → offset", () => {

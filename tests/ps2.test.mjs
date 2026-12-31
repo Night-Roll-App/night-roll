@@ -213,6 +213,23 @@ test("ps2Song: Sony's stock driver via a mini's psf2.ini (-s=/-h=/-b=), the exac
   assert.equal(bpmOf(song.result.seq.tempo), 120);
 });
 
+test("a bank's sample with its own rate stands in the roll where it sounds (#3907)", async () => {
+  // made-up: middle C recorded at 22050, 32000 and 44100 a second, and a smooth bass; key 60 plays each as it was recorded
+  const play = async (hz, rate, baseNote = 60, name = "T") => {
+    const lib = makePSF2(buildPSF2Fs([fileNode(name + ".SQ", makeTestSQ()), fileNode(name + ".HD", makeTestHD({baseNote, sampleRate: rate})), fileNode(name + ".BD", encodeAdpcm(sine(hz, 9800, rate)))]), {game: "Test"});
+    const mini = makePSF2(buildPSF2Fs([fileNode("psf2.ini", new TextEncoder().encode(`sq.irx -s=${name}.SQ -h=${name}.HD -b=${name}.BD\r\n`))]), {_lib: "t.psf2lib"});
+    const sources = await loadPSF2Chain(mini, n => n === "t.psf2lib" ? lib : null, {name: "mini.psf2"});
+    const song = await ps2Song(mergePSF2(sources), sources.find(s => s.name === "mini.psf2"));
+    return {off: [...new Set(song.result.notes.map(n => n.pitch - n.key))], rev: song.readRev};
+  };
+  assert.deepEqual(await play(261.63, 44100), {off: [0], rev: 0}, "always right: not read again");
+  assert.deepEqual(await play(261.63, 22050), {off: [0], rev: 2});
+  assert.deepEqual(await play(261.63, 32000), {off: [0], rev: 2});
+  assert.deepEqual(await play(65.41, 44100), {off: [-24], rev: 2});
+  // all that is found in a strike is its slow drift, 57 semitones under the note the bank names: the bank's note stands
+  assert.deepEqual(await play(38.89, 44100, 84), {off: [0], rev: 2});
+});
+
 // --- BGM (Square Enix's own PS2 sequence format, milestone 3) ---
 
 test("BGM header + track parsing: opcode table over every note-on/off variant, tempo (raw BPM, not SEQ/SQ's usq), 3/4 meter, loop begin/end with no count (assumed forever)", () => {
@@ -407,8 +424,8 @@ test("PlayStation 2 songs on a device: one whose samples go round is read again 
   })()`);
   assert.equal(await app.run("impReaderBackfill()"), 1);
   const read = async b => JSON.parse(await app.run(`(async () => { const k = "albums/ps2/made-up/${b}.mid", d = await draftRead(k); return JSON.stringify([d.title, d.readRev, d.tracks[0].notes.length, !!songLS.getItem(loudCacheSlot(k))]); })()`));
-  assert.deepEqual(await read("round"), ["His round", 1, TEST_BGM_NOTES.length + 1, false], "its own notes, one of them in two pieces for its bend");
-  assert.deepEqual(await read("plain"), ["His plain", 1, 1, true]);
+  assert.deepEqual(await read("round"), ["His round", 2, TEST_BGM_NOTES.length + 1, false], "its own notes, one of them in two pieces for its bend");
+  assert.deepEqual(await read("plain"), ["His plain", 2, 1, true]);
 });
 
 test("ps2Song: the bank a psf2.ini names lacks an instrument the song plays, and one other bank of the set has them all: that one", async () => {

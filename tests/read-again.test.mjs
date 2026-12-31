@@ -165,12 +165,12 @@ test("a song that was read again once is read again when the reader's answer is 
   assert.equal((await stub(two, "n64/sdk", 1)).readRev, 3);
 });
 
-test("PlayStation songs read at revision 1 are asked once more and read again when the reader answers 2; PlayStation 2 songs were never asked before", async () => {
-  const at1 = `for (const d of ["ps1/torn", "ps1/fine"]) for (const i of [1, 2]) { const k = "albums/" + d + "/song-" + i + ".mid"; draftWrite(k, {...JSON.parse(songLS.getItem("ff1roll-draft-" + k)), readRev: 1}); }`;
-  const app = await start({"ps1/torn": {n: 2, chip: "psf", tables: true, rev: 2}, "ps1/fine": {n: 2, chip: "psf", tables: true, rev: 1}, "ps2/held": {n: 2, chip: "psf2", tables: true}, "ps2/right": {n: 2, chip: "psf2"}}, at1);
-  assert.equal(await app.run("impReaderBackfill()"), 4);
-  assert.deepEqual(log(app).sort(), ["ps1/torn 1", "ps1/torn 2", "ps2/held 1", "ps2/held 2"]);
-  for (const [d, rev] of [["ps1/torn", 2], ["ps1/fine", 2], ["ps2/held", 1], ["ps2/right", 1]]) assert.equal((await stub(app, d, 1)).readRev, rev, d);
+test("PlayStation songs read at an older revision are asked once more and read again when the reader answers a later one; PlayStation 2 songs too", async () => {
+  const at1 = `for (const [d, readRev] of [["ps1/torn", 1], ["ps1/fine", 1], ["ps1/low", 2], ["ps2/bass", 1]]) for (const i of [1, 2]) { const k = "albums/" + d + "/song-" + i + ".mid"; draftWrite(k, {...JSON.parse(songLS.getItem("ff1roll-draft-" + k)), readRev}); }`;
+  const app = await start({"ps1/torn": {n: 2, chip: "psf", tables: true, rev: 2}, "ps1/fine": {n: 2, chip: "psf", tables: true, rev: 1}, "ps1/low": {n: 2, chip: "psf", tables: true, rev: 3}, "ps2/held": {n: 2, chip: "psf2", tables: true}, "ps2/right": {n: 2, chip: "psf2"}, "ps2/bass": {n: 2, chip: "psf2", tables: true, rev: 2}}, at1);
+  assert.equal(await app.run("impReaderBackfill()"), 8);
+  assert.deepEqual(log(app).sort(), ["ps1/low 1", "ps1/low 2", "ps1/torn 1", "ps1/torn 2", "ps2/bass 1", "ps2/bass 2", "ps2/held 1", "ps2/held 2"]);
+  for (const [d, rev] of [["ps1/torn", 3], ["ps1/fine", 3], ["ps1/low", 3], ["ps2/held", 2], ["ps2/right", 2], ["ps2/bass", 2]]) assert.equal((await stub(app, d, 1)).readRev, rev, d);
   assert.equal(await app.run("impReaderBackfill()"), 0, "once");
 });
 

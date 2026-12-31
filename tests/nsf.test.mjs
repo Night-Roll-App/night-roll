@@ -1052,6 +1052,15 @@ test("triangle: a note ends where its linear counter runs out, and a $4008 bit-7
 // restarts the sequence (bit 7: with an immediate quarter + half clock), so a driver rewriting $C0 each frame still
 // gets 4 quarter clocks a frame (Nintendo's driver: SMB, Zelda, Metroid). Generic: register writes only.
 const lastEdge = (a, fs) => { for (let i = a.length - 1; i > 0; i--) if (Math.abs(a[i] - a[i - 1]) > 1e-3) return i / fs; return 0; };
+test("frame counter: the 5-step sequence is 37282 cycles, so a note of length 2 begun right on a step lasts to the clock after the next (#3907)", () => {
+  const w = (frame, addr, value) => ({frame, addr, value}), log = [w(0, 0x4017, 0xC0), w(0, 0x4015, 1)];
+  for (let f = 5; f < 55; f += 5) log.push(w(f, 0x4000, 0x9F), w(f, 0x4002, 0xFD), w(f, 0x4003, 0x18)); // every fourth sequence, 22 cycles after its step
+  const fs = 44100, a = renderApu(log, 60, 1 / 60, {sampleRate: fs}).pulse1, lastStep = x => { let i = x.length - 1; while (i > 0 && Math.abs(x[i] - x[i - 1]) < 0.02) i--; return i / fs; };
+  for (let f = 5; f < 55; f += 5) {
+    const ms = (lastStep(a.subarray(0, Math.round((f + 5) * fs / 60) - 2)) - f / 60) * 1000;
+    assert.ok(Math.abs(ms - 20.8) < 0.5, `the note at frame ${f} lasts one whole sequence, 20.8 ms, got ${ms.toFixed(1)}`);
+  }
+});
 test("frame counter: $4017 bit 7 written once runs envelopes and length counters at 4/5 speed; rewritten every frame it keeps 4 clocks a frame", () => {
   const w = (frame, addr, value) => ({frame, addr, value});
   const env = [w(0, 0x4015, 1), w(2, 0x4000, 0x83), w(2, 0x4002, 0xFD), w(2, 0x4003, 0x08)]; // pulse1 A4, hardware envelope period 3, no loop, length 254 half-frames

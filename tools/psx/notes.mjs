@@ -13,7 +13,7 @@ import { guessKit } from "../kit-guess.mjs";
 import { isPedalTone, isCymbalLoop, CYMBAL_MAX_PITCHES } from "../pedal-tone.mjs";
 import { findInstrDat, readInstr, envelopeAt, adsrRecord } from "./instr.mjs";
 export { findInstrDat, readInstr, envelopeAt }; // the app reaches them through this module
-import { tonesFor, vagPcm, estimateRoot } from "./vab.mjs";
+import { tonesFor, vagPcm, estimateRoot, rootOfSample } from "./vab.mjs";
 import { akaoRecord, akaoArtOf } from "./akao.mjs";
 import { pitchName } from "../nsf/notes.mjs";
 import { trackBytes, offsetMetaEvent, kitMetaEvent, instMetaEvent, chainBends, shapeFromSeries, bendRangeMetas } from "../nsf/midi-write.mjs";
@@ -47,11 +47,15 @@ export function seqNotes(seq, {vab = null, drums = [], programs = []} = {}) {
   const program = Array.from({length: 16}, (_, i) => programs[i] || 0);
   const bends = new Array(16).fill(0);
   const chVol = new Array(16).fill(127), chExpr = new Array(16).fill(127), chPan = new Array(16).fill(null);
-  const roots = new Map();         // vag -> estimateRoot() | null
+  // vag -> rootOfSample(), at the sample's own rate where the bank states one (PS2 HD: 11 to 44 kHz). Measured at 44100
+  // a sample of 22050 stood an octave too high, one of 32000 between five and six semitones.
+  const roots = new Map();
   const rootOf = vag => {
-    if (!roots.has(vag)) roots.set(vag, estimateRoot(vagPcm(vab, vag)));
+    if (!roots.has(vag)) roots.set(vag, rootOfSample(vagPcm(vab, vag), (vab.vags[vag] && vab.vags[vag].rate) || SPU_RATE));
     return roots.get(vag);
   };
+  const semisUp = vag => { const rate = vab.vags[vag] && vab.vags[vag].rate; return rate ? 12 * Math.log2(SPU_RATE / rate) : 0; };
+  let repitched = false; // an older reader wrote a note of this song at another pitch
   const drumSet = new Set(drums);
   const programInfo = new Map();   // program -> {drum, tones seen}
   const heard = new Set();          // channels whose program the score itself set (a default 0, or bgm.mjs's implicit one, is not the file's word)
@@ -86,10 +90,16 @@ export function seqNotes(seq, {vab = null, drums = [], programs = []} = {}) {
       if (tone) {
         n.tone = {center: tone.center, shift: tone.shift, vag: tone.vag};
         if (!n.drum) {
-          const root = rootOf(tone.vag);
+          const {root: found, was} = rootOf(tone.vag);
+          // A strike or a noise that drifts has no wave, only the drift: what is found then lies three to six octaves
+          // under the note the bank names for the sample (median over 28 albums: the bank is right to a semitone). Where
+          // that is farther off than the shortest wave was, nothing is known and the bank's note stands.
+          const named = tone.center - tone.shift / 128, off = r => Math.abs(r.midi + r.cents / 100 - named);
+          const lost = !!(found && was && off(found) > off(was) + 1), root = lost ? null : found;
           n.root = root;
           // shift direction follows VGMTrans (+ = sharper); see RESEARCH.md §3
-          const exact = (root ? root.midi + root.cents / 100 : 60) + (e.key - tone.center) + tone.shift / 128;
+          const at = e.key - tone.center + tone.shift / 128, exact = (root ? root.midi + root.cents / 100 : lost ? named : 60) + at;
+          if (Math.round((was ? was.midi + was.cents / 100 + semisUp(tone.vag) : 60) + at) !== Math.round(exact)) repitched = true;
           n.pitch = Math.round(exact);
           n.cents = Math.round((exact - n.pitch) * 100);
         }
@@ -102,7 +112,7 @@ export function seqNotes(seq, {vab = null, drums = [], programs = []} = {}) {
   for (const n of open.values()) n.endTick = seq.endTick;
   notes.sort((a, b) => a.tick - b.tick || a.ch - b.ch || a.key - b.key);
   const channels = [...new Set(notes.map(n => n.ch))].sort((a, b) => a - b);
-  return {notes, channels, programs: [...programInfo.values()], bends, seq, vab};
+  return {notes, channels, programs: [...programInfo.values()], bends, seq, vab, repitched};
 }
 
 // keep notes that start before `seconds`; clip the rest

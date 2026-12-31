@@ -243,8 +243,12 @@ export function vagPcm(vab, vagIndex) {
 // two periods long) are tiled from their loop region first. null when no
 // period stands out (drums, noise, silence) — callers then assume C4 and say
 // so, rather than invent a pitch.
-export function estimateRoot(decoded, sampleRate = 44100) {
-  if (!decoded || !decoded.pcm.length) return null;
+export const estimateRoot = (decoded, sampleRate = 44100) => rootOfSample(decoded, sampleRate).root;
+// → {root, was}: was = what readers before revision 3 of the PlayStation (2 of the PlayStation 2) answered, so that the
+// songs they wrote otherwise can be told from the ones they had right (notes.mjs seqNotes, src/import/read-again.js)
+export function rootOfSample(decoded, sampleRate = 44100) {
+  const none = {root: null, was: null};
+  if (!decoded || !decoded.pcm.length) return none;
   let x = decoded.pcm;
   let first = 0;
   while (first < x.length && x[first] === 0) first++;
@@ -259,7 +263,7 @@ export function estimateRoot(decoded, sampleRate = 44100) {
   }
   const maxLag = Math.min(1600, Math.floor(x.length / 2)); // ≥ 27.5 Hz
   const minLag = 20;                                        // ≤ 2205 Hz
-  if (maxLag <= minLag) return null;
+  if (maxLag <= minLag) return none;
   const W = Math.min(2048, x.length - maxLag);
   const f = new Float64Array(W + maxLag);
   let mean = 0;
@@ -268,30 +272,39 @@ export function estimateRoot(decoded, sampleRate = 44100) {
   for (let i = 0; i < f.length; i++) f[i] = x[i] - mean;
   let e0 = 0;
   for (let i = 0; i < W; i++) e0 += f[i] * f[i];
-  if (e0 < 1) return null;
+  if (e0 < 1) return none;
   const r = new Float64Array(maxLag + 1);
-  let best = 0;
-  for (let lag = minLag; lag <= maxLag; lag++) {
+  for (let lag = 1; lag <= maxLag; lag++) {
     let s = 0, e1 = 0;
     for (let i = 0; i < W; i++) { s += f[i] * f[i + lag]; e1 += f[i + lag] * f[i + lag]; }
     r[lag] = e1 > 0 ? s / Math.sqrt(e0 * e1) : 0;
-    if (r[lag] > best) best = r[lag];
   }
-  if (best < 0.5) return null;
-  // first lag that is a local max near the global max: guards the octave-
-  // down error (2x period correlates as well as 1x)
-  let lag = minLag;
-  for (; lag <= maxLag; lag++) if (r[lag] >= 0.9 * best && r[lag] >= r[lag - 1] && r[lag] >= (r[lag + 1] || 0)) break;
-  if (lag > maxLag) return null;
-  let refined = lag;
-  if (lag > minLag && lag < maxLag) { // parabolic peak
-    const a = r[lag - 1], b = r[lag], c = r[lag + 1], den = a - 2 * b + c;
-    if (den !== 0) refined = lag + 0.5 * (a - c) / den;
-  }
-  const hz = sampleRate / refined;
-  const exact = 69 + 12 * Math.log2(hz / 440);
-  const midi = Math.round(exact);
-  return {midi, cents: Math.round((exact - midi) * 100), hz: Math.round(hz * 100) / 100, confidence: Math.round(best * 100) / 100};
+  // A wave is always like itself a moment later. A smooth low one still is at minLag, on its way down from lag 0: that
+  // was taken for a peak, and a bass stood in the roll at 2205 Hz, octaves too high. So the search starts where the
+  // likeness first ends (or, in a sample that drifts and never gets there, where it first rises again).
+  let start = 1;
+  while (start <= maxLag && r[start] > 0) start++;
+  if (start > maxLag) for (start = minLag; start <= maxLag && r[start] <= r[start - 1];) start++;
+  const pick = (from, edge) => {
+    let best = 0;
+    for (let lag = from; lag <= maxLag; lag++) if (r[lag] > best) best = r[lag];
+    if (best < 0.5) return null;
+    // first lag that is a local max near the global max: guards the octave-
+    // down error (2x period correlates as well as 1x)
+    let lag = from;
+    for (; lag <= maxLag; lag++) if (r[lag] >= 0.9 * best && (r[lag] >= r[lag - 1] || (edge && lag === from)) && r[lag] >= (r[lag + 1] || 0)) break;
+    if (lag > maxLag) return null;
+    let refined = lag;
+    if (lag > minLag && lag < maxLag) { // parabolic peak
+      const a = r[lag - 1], b = r[lag], c = r[lag + 1], den = a - 2 * b + c;
+      if (den !== 0) refined = lag + 0.5 * (a - c) / den;
+    }
+    const hz = sampleRate / refined;
+    const exact = 69 + 12 * Math.log2(hz / 440);
+    const midi = Math.round(exact);
+    return {midi, cents: Math.round((exact - midi) * 100), hz: Math.round(hz * 100) / 100, confidence: Math.round(best * 100) / 100};
+  };
+  return {root: pick(Math.max(minLag, start), false), was: pick(minLag, true)};
 }
 
 // standalone .VAG (a VB sample with a 48-byte big-endian header)

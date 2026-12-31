@@ -173,7 +173,7 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
       if ((addr === 0x4011 && (v & 0x7F)) || (addr === 0x4015 && (v & 0x10))) dmcTouched = true;
     }
     if (addr === 0x4017) { // the frame counter restarts: bit 7 = 5-step, with an immediate quarter + half clock
-      fc5 = !!(v & 0x80); fcStep = 0; nextQF = curS + qfSamples;
+      fc5 = !!(v & 0x80); fcStep = 0; nextQF = curS + (fc5 ? 7457 / cpuPerSample : qfSamples);
       if (fc5) { quarterFrame(); halfFrame(); }
       return;
     }
@@ -274,6 +274,10 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
   // every 2nd; 5-step = steps 1 2 3 _ 5, half clocks on 2 and 5 (192 / 96 Hz). curS: the internal sample a write
   // lands on, where a $4017 write restarts it
   const qfSamples = iRate / 240;
+  // The 5-step sequence is 37282 cycles, not five times 1/240 s: 5 or 6 short of it. A driver that starts its notes every
+  // 1/60 s starts them right on a step, so those few cycles say whether a note of length 2 ends at the next clock or a
+  // clock later, and every short note was cut to about half (#3907). From step k to the one after it, in cycles:
+  const STEP5 = [7456, 7458, 7458, 7452, 7458];
   let nextQF = qfSamples, fcStep = 0, fc5 = false, curS = 0;
   const acc = {pulse1: 0, pulse2: 0, triangle: 0, noise: 0, dpcm: 0};
   let pos = 0; // output samples rendered so far
@@ -314,7 +318,7 @@ export function createApuRenderer({sampleRate = 44100, frameSec, prg, dmc: dmcMo
         if (k !== 3 || !fc5) quarterFrame();
         if (fc5 ? k === 1 || k === 4 : k % 2 === 1) halfFrame();
         fcStep++;
-        nextQF += qfSamples;
+        nextQF += fc5 ? STEP5[k] / cpuPerSample : qfSamples;
       }
       // pulses: sequencer steps at CPU/2 / (timer+1)
       let lv1 = 0, lv2 = 0;

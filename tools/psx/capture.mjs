@@ -43,7 +43,7 @@ export function psfSong(ram, ranges, fileName) {
       // an older reader took another song, another bank or other bytes for the samples: read-again.js impReaderBackfill reads these again
       const past = (ranges || []).some(r => r.past); // psf.mjs parseExe: the bank lay past the size the file states, and the song was refused
       const set = new Set(), asOpened = seq.events.some(e => e.type === "program" ? (set.add(e.ch), false) : e.type === "on" && e.ch > 0 && !set.has(e.ch)); // notes before their channel's first program
-      const readRev = past || asOpened ? 2 : named || dropped || (vbNote && !sep) || (fv && fv.offset !== firstVAB(ram, found.vab).offset) ? 1 : 0;
+      const readRev = result.repitched ? 3 : past || asOpened ? 2 : named || dropped || (vbNote && !sep) || (fv && fv.offset !== firstVAB(ram, found.vab).offset) ? 1 : 0;
       if (f.skipped.length) w.push(`${f.skipped.length} "pQES" magic(s) that are not a SEQ/SEP skipped (${f.skipped.slice(0, 4).map(k => `0x${k.offset.toString(16)}: ${k.error}`).join("; ")})`);
       if (fv && fv.skipped.length) w.push(`${fv.skipped.length} "pBAV" magic(s) without a bank's header skipped (${fv.skipped.slice(0, 4).map(k => `0x${k.offset.toString(16)}: ${k.why}`).join("; ")})`);
       return {kind: "seq", result, renderable: true, why: null, readRev, warnings};

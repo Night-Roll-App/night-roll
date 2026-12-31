@@ -125,6 +125,21 @@ test("SPU-ADPCM decode is exact for a filter-0 stream; loop flags; root pitch", 
   assert.equal(estimateRoot(decodeAdpcm(vb, v.vags[2].offset, v.vags[2].size)), null);
 });
 
+test("a smooth low sample stands at its own pitch, not at the shortest wave the search knows (#3907)", () => {
+  const tone = (hz, parts, n = 11200) => Int16Array.from({length: n}, (_, i) => Math.round(parts.reduce((s, a, k) => s + a * Math.sin(2 * Math.PI * hz * (k + 1) * i / 44100), 0)));
+  const looped = pcm => ({pcm, loopStart: 0, loopEnd: pcm.length, oneShot: false});
+  for (const [name, midi, parts] of [["a bare low wave", 33, [16000]], ["a bass with soft overtones", 36, [14000, 5000, 1500]], ["higher, still smooth", 45, [16000, 2000]]]) {
+    const hz = 440 * 2 ** ((midi - 69) / 12), root = estimateRoot(looped(tone(hz, parts)));
+    assert.ok(root && root.midi === midi && Math.abs(root.cents) <= 10, name + ": " + JSON.stringify(root));
+  }
+  // high notes keep their pitch, also over a slow drift that the wave rides on
+  assert.equal(estimateRoot(looped(tone(1760, [12000]))).midi, 93);
+  const drift = tone(880, [3000], 5600); for (let i = 0; i < drift.length; i++) drift[i] += Math.round(9000 * i / drift.length - 4500);
+  assert.equal(estimateRoot({pcm: drift, loopStart: null, loopEnd: null, oneShot: true}).midi, 81);
+  // a swell with no wave in it has no pitch
+  assert.equal(estimateRoot({pcm: Int16Array.from({length: 5600}, (_, i) => Math.round(12000 * Math.sin(Math.PI * i / 5600))), loopStart: null, loopEnd: null, oneShot: true}), null);
+});
+
 test("notes with a bank: center 53 lifts the melody a fifth; kit keeps keys and goes to channel 10", () => {
   const seq = parseSEQ(makeTestSEQ()).sequences[0];
   const {vh, vb} = makeTestVAB({center: 53});
