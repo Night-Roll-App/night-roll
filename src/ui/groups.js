@@ -607,6 +607,7 @@ export function initGroups1() {
   }, {capture: true});
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
+    if (document.getElementById("confirmsheet").classList.contains("on")) return; // a question over the menu: the key answers that one
     // an open menu takes the key and only closes: passed on, it would also clear the ruler's loop (chrome.js)
     const open = ["grouppop", "voicemenu", "metsheet"].map(id => document.getElementById(id)).find(m => m && m.classList.contains("on"));
     if (open) { if (open.id === "grouppop") closeGroupPop(); else open.classList.remove("on"); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }

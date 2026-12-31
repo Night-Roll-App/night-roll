@@ -2142,6 +2142,7 @@
   #confirmsheet #cfOk.cfdanger { background: #C23B48; border-color: #C23B48; color: #fff; } /* style guide: Destructive (bad-fill, white text 5.2:1) */
   #confirmsheet h2.cfplain { font-family: inherit; font-size: 0.8125rem; letter-spacing: 0; color: var(--text); } /* sentence-case titles (style guide; the mic sheets) */
   #confirmsheet .sheetgrip { display: none; } /* a question has no size to drag: the corner triangle was a stray (#1135) */
+  @media (pointer: coarse), (max-width: 600px) { #confirmsheet button { min-height: 44px; } }
   body[data-edition="player"] #confirmsheet button { min-height: 44px; } /* touch targets on the phone and tablet */
   #playerbody .psspacefoot { flex-wrap: wrap; }
   #playerbody .psspacefoot #pspaceline { flex: 1 1 14em; }

@@ -756,14 +756,14 @@ export async function ownFontPaint(box, slug) {
   show(words, said ? "Try again…" : "Put it in my place at GitHub…", async () => {
     if (missing) {
       const go = await appConfirm(missing === "signIn" ? "Sign in at GitHub first" : "Choose a place first",
-        missing === "signIn" ? "For that you need a place of your own at GitHub, a website that keeps files. Set it up in Settings, GitHub, then come back here. Until then the instrument stays on this device, and you can use it in your songs."
-          : "Choose a place for your instruments at GitHub first, then come back here.", "Open Settings, GitHub", "Cancel", {plain: true, cancelFirst: true});
+        missing === "signIn" ? "For that you need a place of your own at GitHub, a website that keeps files. In Settings, GitHub, fill in 2 (token) and 3 (game files & instruments), then come back here. Until then the instrument stays on this device, and you can use it in your songs."
+          : "Choose a place for your instruments at GitHub first: Settings, GitHub, 3 (game files & instruments). Then come back here.", "Open Settings, GitHub", "Cancel", {plain: true, cancelFirst: true});
       if (go) { document.getElementById("voicemenu").classList.remove("on"); openSettingsSheet(); cfgShowPane("github"); }
       return;
     }
     const ok = await appConfirm("Put “" + name + "” at GitHub?", "It goes to " + repo + "." + (repo === SITE_NSF_REPO ? " This place belongs to Night Roll, not to you. It is used until you choose one of your own." : "")
       + " Anybody who knows the name of that place, or follows it in Night Roll, can use the instrument. Put there only sounds you may share: your own, or ones whose maker allows it. " + ownFontSizeWords(size)
-      + (size > SF2_SIZE_WARN ? " That is big for GitHub and can take a while." : ""), "Put it there", "Cancel", {plain: true, cancelFirst: true});
+      + (size > SF2_SIZE_WARN ? " That is big for GitHub and can take a while." : ""), "Put it there", "Cancel", {plain: true, cancelFirst: true, focusCancel: true});
     if (!ok) return;
     const done = ownFontPut(slug, name, repo);
     going();
