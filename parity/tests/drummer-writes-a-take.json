@@ -1,0 +1,11 @@
+{"name": "The Drummer writes a take, and Put mine back takes it out again",
+ "song": "tune",
+ "steps": [
+   ["tap", "Header: Edit menu"],
+   ["tap", "Edit menu: Drummer"],
+   ["expect", "can undo", "=", "no"],
+   ["tap", "Drummer: Next, takes, parts to add, status > make a take"],
+   ["expect", "can undo", "=", "yes"],
+   ["expect", "note list", "has", "1.1 C4 1/4, 1.2 D4 1/4, 1.3 E4 1/4, 1.4 G4 1/4, 3.1 C4 1/2, 3.3 G4 1/2"],
+   ["tap", "Drummer: listen to a take (keep, mine, simpler, busier) > put mine back"],
+   ["expect", "note list", "=", "seed"]]}

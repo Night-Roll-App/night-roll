@@ -1,0 +1,6 @@
+{"name": "The File menu offers Publish import only while an import waits",
+ "song": "tune",
+ "steps": [
+   ["tap", "Header: File menu"],
+   ["shows", "File menu: Import"],
+   ["hides", "File menu: Publish import > the menu line"]]}

@@ -2,7 +2,7 @@
 
 Made by `node tools/shared-tests.mjs make` from the files in `parity/tests`. Do not edit this page.
 
-21 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
+25 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
 The web's are played without a browser, so its answers about what is on screen, hidden or written on a button come from the page's markup and the app's own changes to it, not from a drawn page.
 
 ## A note typed and not saved is kept, and its question goes away with Discard
@@ -21,6 +21,34 @@ Start from the song "tune".
    - Then  Annotation: unsaved changes (Save, Discard) > save  is on screen.
 6. Tap  Annotation: unsaved changes (Save, Discard) > discard.
    - Then  Annotation: unsaved changes (Save, Discard) > save  is not on screen.
+
+## The Bassist writes a take and leaves the melody alone
+
+`bassist-writes-a-take`
+
+Start from the song "tune".
+
+1. Tap  Header: Edit menu.
+2. Tap  Edit menu: Bassist.
+   - Then  can undo  is  no.
+3. Tap  Bassist: Next, takes, status > make a take.
+   - Then  can undo  is  yes.
+   - Then  note list  has  1.1 C4 1/4, 1.2 D4 1/4, 1.3 E4 1/4, 1.4 G4 1/4, 3.1 C4 1/2, 3.3 G4 1/2.
+
+## The Drummer writes a take, and Put mine back takes it out again
+
+`drummer-writes-a-take`
+
+Start from the song "tune".
+
+1. Tap  Header: Edit menu.
+2. Tap  Edit menu: Drummer.
+   - Then  can undo  is  no.
+3. Tap  Drummer: Next, takes, parts to add, status > make a take.
+   - Then  can undo  is  yes.
+   - Then  note list  has  1.1 C4 1/4, 1.2 D4 1/4, 1.3 E4 1/4, 1.4 G4 1/4, 3.1 C4 1/2, 3.3 G4 1/2.
+4. Tap  Drummer: listen to a take (keep, mine, simpler, busier) > put mine back.
+   - Then  note list  is  what the song file says.
 
 ## Download the song as a .mid with the same notes
 
@@ -50,7 +78,7 @@ Start from the song "tune".
    - Then  Export score: with annotations > box  is on screen.
    - Then  exported  is  none.
 
-## Fill one bar with the drum pattern
+## Fill bars with the drum pattern
 
 `fill-a-bar-with-drums`
 
@@ -63,7 +91,7 @@ Start from the song "tune".
 5. Type "3" in  Drum pattern sheet: from, to, squares > to bar.
 6. Tap  drumsheet: Fill (dpfill).
    - Then  note list  has  2.1 C2 1/16, 2.1 F#2 1/16, 2.2 D2 1/16, 2.3 C2 1/16, 2.4 D2 1/16.
-   - Then  note list  does not have  1.1 C2 1/16, 3.1 C2 1/16.
+   - Then  note list  does not have  1.1 C2 1/16, 4.1 C2 1/16.
 7. Tap  Edit row: Undo.
    - Then  note list  is  what the song file says.
 
@@ -161,6 +189,16 @@ Start from the song "tune".
    - Then  metronome  is  on.
 2. Tap  Transport: Metronome on/off.
    - Then  metronome  is  off.
+
+## The File menu offers Publish import only while an import waits
+
+`no-import-to-publish`
+
+Start from the song "tune".
+
+1. Tap  Header: File menu.
+   - Then  File menu: Import  is on screen.
+   - Then  File menu: Publish import > the menu line  is not on screen.
 
 ## The note menu copies, cuts, pastes and deletes the note you hold
 
@@ -360,3 +398,16 @@ Start from the song "empty".
 5. Tap the roll at 1.3 E4.
    - Then  note list  is  1.1 C4 1/4, 1.2 D4 1/4, 1.3 E4 1/4.
    - Then  can undo  is  yes.
+
+## Write part asks for its last bar and offers Write
+
+`write-part-window`
+
+Start from the song "tune".
+
+1. Tap  Header: Edit menu.
+2. Tap  Edit menu: Write part.
+3. Type "2" in  Write part: to bar, who writes, takes > to bar.
+   - Then  partsheet: ✎ Write (pwwrite) > button  is on screen.
+   - Then  can undo  is  no.
+   - Then  note list  is  what the song file says.
