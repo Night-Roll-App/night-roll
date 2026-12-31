@@ -1143,7 +1143,7 @@ export async function openPickedFiles(loaded) { // [{name, bytes}] from the pick
       if (rest.length > nsfs.length && !(PLAYER && rest.every(f => nsfs.includes(f) || !isMusicFile(f)))) setInfo("importing the chip-music files; pick other formats separately");
       if (albums.length > 1 || PLAYER) await impQueueRun(albums.concat(cards), openChipAlbum);
       else { S.impQueue = null; await openChipAlbum(albums[0]); }
-    } else if (sf2s.length) { // a SoundFont: parse, keep a device copy, push to the archive — its presets become track voices, no song open needed
+    } else if (sf2s.length) { // a SoundFont: parse, keep a device copy (nothing is sent: #4070) — its presets become track voices, no song open needed
       if (sf2s.length < rest.length) setInfo("importing the SoundFont" + (sf2s.length === 1 ? "" : "s") + "; pick other formats separately");
       for (const f of sf2s) await importSf2File(f);
     } else if (m3us.length && !rest.length) { // playlist alone: name the open session's tracks/drafts — or, with no session, the open song's album

@@ -7,7 +7,7 @@ import { titleCaseSlug, folderOf, slugTitle } from "../model/catalog.js";
 import { sf2Module } from "../audio/voices.js";
 import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { slugify } from "../model/provenance.js";
-import { idbSf2Put } from "../platform/storage.js";
+import { idbSf2Put, idbSf2Get } from "../platform/storage.js";
 import { sf2Fonts } from "../audio/voices.js";
 import { sf2RegistryAdd } from "../ui/sheets.js";
 import { folderActive } from "../platform/folder.js";
@@ -151,43 +151,65 @@ export function impFileIndexIn(files, fileName, list) {
 export function impRowId(line, list) { const files = S.nsfSess && S.nsfSess.files; const fi = impFileIndex(line.file, list); return fi < 0 ? -1 : (files && files[fi] ? files[fi].offset : 0) + line.n; }
 
 export const SF2_SIZE_WARN = 50e6, SF2_SIZE_REFUSE = 95e6; // GitHub itself warns over 50 MB, rejects over 100 MB in the Contents API
-// File → Import…'s .sf2 route: parse it (tools/instruments/sf2.mjs), keep a copy on
-// this device (IndexedDB, so it plays offline and even with no GitHub token at all),
-// and — a song depends on it, so it has to live somewhere every device can reach —
-// push it to the game files & instruments repo's soundfonts/<slug>.sf2, check-before-
-// PUT like every other archive file this app writes.
+// File → Import…'s .sf2 route: parse it (tools/instruments/sf2.mjs) and keep a copy on
+// this device (IndexedDB, so it plays offline and with no GitHub token at all). Nothing
+// is sent anywhere (to-do #4070): ownFontPut below, behind its button, does that.
 export async function importSf2File({name, bytes}) {
   let font;
   try { font = (await sf2Module()).parseSf2(bytes); }
   catch (err) { setInfo("⚠ " + name + " didn't load: " + err.message); return; }
-  const slug = slugify(font.name || name.replace(/\.sf2$/i, "")) || "soundfont";
-  const mb = bytes.length / 1e6;
-  await idbSf2Put(slug, bytes);
+  const shown = font.name || name.replace(/\.sf2$/i, ""), slug = slugify(shown) || "soundfont", n = font.presets.length;
+  const kept = await idbSf2Put(slug, bytes);
   sf2Fonts.set(slug, Promise.resolve(font));
-  sf2RegistryAdd(slug, font.name || name.replace(/\.sf2$/i, ""));
-  setInfo("✓ " + (font.name || name) + ": " + font.presets.length + " preset" + (font.presets.length === 1 ? "" : "s") + " — pick them in a track's voice menu under Soundfonts");
-  if (mb > SF2_SIZE_REFUSE) { setInfo("⚠ " + (font.name || name) + " is " + mb.toFixed(0) + " MB — over the archive's 95 MB limit, so it stays on this device only (still usable there)"); return; }
-  if (folderActive() || !cfg().nsfRepo) { if (!folderActive()) setInfo("(" + (font.name || name) + " stays on this device — set a game files & instruments repo in Settings → GitHub → advanced to share it with your other devices)"); return; }
-  const token = writeToken();
-  if (!token) { setInfo("(" + (font.name || name) + " stays on this device — add a GitHub token in Settings to share it)"); return; }
-  if (mb > SF2_SIZE_WARN) {
-    const go = await appConfirm("LARGE SOUNDFONT — " + mb.toFixed(0) + " MB", "GitHub warns about files over 50 MB in the archive. It plays fine on this device either way; uploading just makes it reach your other devices too.", "Upload to the archive", "Keep on this device only");
-    if (!go) return;
+  sf2RegistryAdd(slug, shown);
+  ownFontBytes.set(slug, bytes.length);
+  setInfo(kept ? "✓ “" + shown + "” is on this device, with " + n + " sound" + (n === 1 ? "" : "s") + ": choose " + (n === 1 ? "it" : "them") + " in the menu of a track, under Soundfonts."
+    : "⚠ “" + shown + "” could not be kept on this device, so it is here only until you close Night Roll.");
+}
+// ---- One's own SoundFonts at GitHub (to-do #4070, the iPad's OwnInstruments.swift and its words). One goes there only
+// when the person presses the button in a track's menu and answers its question. Nothing that lies there is replaced.
+export const ownFontBytes = new Map(); // slug -> size of this device's copy
+export const ownFontGoing = new Set(), ownFontSaid = new Map(); // on its way now; what went wrong the last time
+const ownFontList = {repo: "", at: 0, files: null, status: 0}; // the place's soundfonts/ as last looked at: name -> size
+const ownFontPath = slug => "soundfonts/" + slug + ".sf2";
+export async function ownFontSize(slug) { // 0: no copy on this device
+  if (!ownFontBytes.has(slug)) { const b = await idbSf2Get(slug); if (b) ownFontBytes.set(slug, b.length || b.byteLength || 0); }
+  return ownFontBytes.get(slug) || 0;
+}
+// where it is besides this device: "away", "there", "another" (a different file has its name), "unknown" (GitHub gave no answer)
+export async function ownFontAt(slug, again) {
+  const repo = cfg().nsfRepo, l = ownFontList, size = await ownFontSize(slug);
+  if (again || l.repo !== repo || !l.files || Date.now() - l.at > 60000) {
+    l.repo = repo; l.files = null; l.status = 0;
+    try {
+      const token = writeToken();
+      const r = await fetch(repoApi("nsf") + "soundfonts?ref=main", {cache: "no-store", ...(token ? {headers: ghHeaders(token)} : {})});
+      const files = r.ok ? new Map((await r.json()).map(f => [f.name, f.size])) : r.status === 404 ? new Map() : null; // 404: no such folder yet
+      if (l.repo === repo) { l.status = r.status; l.files = files; l.at = Date.now(); }
+    } catch (err) { /* offline: unknown */ }
   }
-  const file = "soundfonts/" + slug + ".sf2";
+  if (l.repo !== repo || !l.files) return "unknown";
+  const there = l.files.get(slug + ".sf2");
+  return there === undefined ? "away" : !size || there === size ? "there" : "another";
+}
+export async function ownFontPut(slug, shown, repo) { // only from the button, after its question; repo: the place the question named
+  if (ownFontGoing.has(slug) || !writeToken() || folderActive() || repo !== cfg().nsfRepo) return;
+  ownFontGoing.add(slug); ownFontSaid.delete(slug);
+  const refused = "GitHub does not let Night Roll write to " + repo + ". Settings, GitHub shows what is missing.";
+  const fail = why => { ownFontSaid.set(slug, why); setInfo("“" + shown + "” did not get to GitHub. It is still on this device."); };
   try {
-    const chk = await fetch(nsfURL(file) + "?t=" + Date.now(), {cache: "no-cache"});
-    if (chk.ok) return; // already there (a previous import, or another device's) — nothing to do
-    setInfo("uploading " + (font.name || name) + " (" + mb.toFixed(1) + " MB) to the archive…");
-    const put = await fetch(repoApi("nsf") + file, {method: "PUT", headers: ghHeaders(token), body: JSON.stringify({
-      message: "SoundFont " + slug + " (" + font.presets.length + " presets)", branch: "main", content: midiBase64(bytes)})});
-    if (!put.ok) throw new Error("HTTP " + put.status);
-    const verify = await fetch(nsfURL(file) + "?t=" + Date.now(), {cache: "no-cache"});
-    const verifyBytes = verify.ok ? new Uint8Array(await verify.arrayBuffer()) : null;
-    if (!verifyBytes || verifyBytes.length !== bytes.length)
-      setInfo("⚠ " + (font.name || name) + " uploaded, but the archive copy's size doesn't match yet (CDN lag?) — it should catch up shortly");
-    else setInfo("✓ " + (font.name || name) + " is in the archive — your other devices can play it now");
-  } catch (err) { setInfo("⚠ soundfont upload failed (" + err.message + ") — " + (font.name || name) + " stays on this device only"); }
+    const at = await ownFontAt(slug, true); // check before PUT, like every other archive file this app writes
+    if (at === "unknown") { fail(ownFontList.status ? refused : "GitHub cannot be reached. Are you online? Nothing was sent."); return; }
+    if (at !== "away") return;
+    const bytes = await idbSf2Get(slug), font = await sf2Fonts.get(slug);
+    if (!bytes || bytes.length > SF2_SIZE_REFUSE || repo !== cfg().nsfRepo) return;
+    const put = await fetch(repoApi("nsf") + ownFontPath(slug), {method: "PUT", headers: ghHeaders(writeToken()), body: JSON.stringify({
+      message: "SoundFont " + slug + (font ? " (" + font.presets.length + " presets)" : ""), branch: "main", content: midiBase64(bytes)})});
+    if (!put.ok) { fail([401, 403, 404].includes(put.status) ? refused : "GitHub did not take it (HTTP " + put.status + ")."); return; }
+    if (ownFontList.repo === repo && ownFontList.files) ownFontList.files.set(slug + ".sf2", bytes.length); // GitHub's own list can be a moment behind
+    setInfo("“" + shown + "” is in your place at GitHub now.");
+  } catch (err) { fail("The connection to GitHub broke off. The instrument is still on this device.");
+  } finally { ownFontGoing.delete(slug); }
 }
 export function slugFile(name) { // the kv grammar is \S+: no spaces, no weirdness
   const m = name.match(/^(.*?)(\.[A-Za-z0-9]+)?$/);

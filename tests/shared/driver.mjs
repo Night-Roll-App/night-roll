@@ -12,7 +12,8 @@ import { STEPS, WORDS, PPQ, SIXTEENTH, controlOn, cellOf, tickOf, lengthOf, song
 const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const FOLDER = "albums/compositions/nightroll/"; // the test app's own memory, never a file
 const STEP_MS = 20, SETTLE_MS = 1000, HOLD_MS = 800, GRAB_MS = 200; // GRAB_MS: past the app's hold-to-grab wait (input/gestures.js HOLD_MS)
-const SHEETS = ["filesheet", "metsheet", "settingssheet"]; // on screen only while they carry the class "on"
+const SHEETS = ["filesheet", "metsheet", "settingssheet", "confirmsheet"]; // on screen only while they carry the class "on"
+const MADE = ["grouppop", "voicemenu", "trackbar"]; // what the app fills itself
 const SHOULD = { "=": "be", has: "have", lacks: "not have", past: "be past", before: "be before", between: "be between" };
 const EXPORTS = { "audio/midi": "midi", "audio/wav": "wav", "application/pdf": "pdf" };
 
@@ -38,10 +39,25 @@ export async function openApp(test, { songs, list, root = ROOT }) {
     app.run(`createComposition(${s.tempo}, ${num}, ${den}); renameLocalKeys(S.songKey, ${JSON.stringify(FOLDER + name + ".mid")});`);
     app.run(`S.song.tracks[0].notes.push(...${JSON.stringify(songNotes(s).map(n => ({ ...n, v: 80 })))}); saveDraft();`);
   }
+  if (test.steps.some(s => String(s[1]).includes("(SoundFonts)"))) ownFont(app);
   // a test of the Annotation window has it docked beside the roll, as on a wide screen
   if (test.steps.some(s => String(s[1]).startsWith("Annotation: "))) app.run(`window.innerWidth = 1000; S.wm = {right: {ids: ["noteeditor"], active: "noteeditor", w: 360, mode: "full"}}; document.getElementById("noteeditor").classList.add("on"); wmLayoutAll();`);
   await app.run(`openDraft(${JSON.stringify(FOLDER + names[0] + ".mid")})`); // as File > Open does it, so the whole song is framed on screen
   return new Player(app, val, html, list, songs);
+}
+
+/** a made-up SoundFont on this device and a made-up place at GitHub, signed in (the iPad's: NR_UITEST_OWNFONTS). No network; a write fails the step */
+function ownFont(app) {
+  Object.assign(app.context, {
+    __font: { name: "Old piano", presets: [{ name: "Soft", bank: 0, program: 0 }], samples: {} },
+    __github: async (url, o = {}) => {
+      if ((o.method || "GET") !== "GET") { app.sent = `${o.method} ${url}`; return { ok: false, status: 500, json: async () => ({}) }; }
+      return /contents\/soundfonts/.test(url) ? { ok: true, status: 200, json: async () => [] } : new Promise(() => {});
+    },
+  });
+  app.run(`localStorage.setItem("ff1roll-sf2-index", JSON.stringify([{name: "Old piano", slug: "old-piano"}])); localStorage.setItem("ff1roll-ghtoken", "made-up");
+    saveCfg({nsfRepo: "maya-example/sounds", nsfBase: "https://example.invalid/"}); cfg.c = null; sf2PlayModule = Promise.resolve({parseSf2: () => __font});
+    idbSf2Get = () => Promise.resolve(new Uint8Array(24)); fetch = __github;`);
 }
 
 class Player {
@@ -54,16 +70,18 @@ class Player {
   async wait(ms) { for (let t = 0; t < ms; t += STEP_MS) { this.app.tick(STEP_MS); await new Promise(r => setImmediate(r)); } }
 
   // ---- controls
-  find(name) { const c = controlOn(this.list, name, "web"); return typeof c === "string" ? { id: c, el: this.menuRow(c) ?? this.app.el(c) } : { ...c, id: c.in, el: this.app.el(c.in) }; }
-  menuRow(id) { // a row of a control's own menu (groups.js openChipMenu) is made when the menu opens: not in index.html
+  find(name) { const c = controlOn(this.list, name, "web"); return c.attr === "id" ? { id: c.value, el: this.app.el(c.value) } : typeof c === "string" ? { id: c, el: this.menuRow(c) ?? this.app.el(c) } : { ...c, id: c.in, el: this.app.el(c.in) }; }
+  menuRow(id) { // a row of a control's own menu (groups.js openChipMenu), of a track's menu, or a track's ▾ is made by the app: not in index.html
     if (this.markup.has(id)) return undefined;
     const among = el => (el.children || []).flatMap(k => [k, ...among(k)]);
-    return among(this.app.el("grouppop")).find(k => k.id === id);
+    for (const box of MADE) { const el = among(this.app.el(box)).find(k => k.id === id); if (el) return el; }
   }
   shown(name) {
     const { id, el } = this.find(name);
     if (this.boxesOf(id).some(b => (this.app.el(b).style.display ?? this.atRest(b)) === "none")) return false;
-    if (this.menuRow(id)) return this.app.el("grouppop").classList.contains("on");
+    const made = this.menuRow(id);
+    if (made) { let top = made; while (top._parent && !MADE.some(b => this.app.el(b) === top)) top = top._parent; return top === this.app.el("trackbar") || top.classList.contains("on"); }
+    if (!this.markup.has(id) && !this.find(name).in) return false; // the app makes it, and has not
     const sheet = this.markup.get(id)?.screen, d = el.style.display;
     if (SHEETS.includes(sheet) && !this.app.el(sheet).classList.contains("on")) return false;
     if (d !== undefined) return d !== "none"; // the app has set it since
@@ -79,13 +97,15 @@ class Player {
   atRest(id) { return new RegExp(`\\sid="${id}"[^>]*style="[^"]*display\\s*:\\s*none`).test(this.html) ? "none" : ""; }
   reach(name) { // what a finger could touch: a stub answers a click even when a person could not make it
     if (this.find(name).id === "filehelp" && !this.shown(name)) this.app.el("filesheetbtn").click(); // a line of the File menu here; the iPad has it in a menu of its own, and its driver opens that one
+    if (this.find(name).id === "vmsoundfonts" && !this.shown(name)) // a track's menu opens inside the family of its sound here; the iPad's opens on the list of families
+      (this.app.el("voicemenu").children ?? []).find(b => String(b.textContent).startsWith("‹ "))?.click();
     if (!this.shown(name)) fail(`${name} is not on screen`);
     const c = this.find(name);
     if (c.el.disabled) fail(`${name} is greyed out`);
     return c;
   }
   click(c) {
-    if (!c.in) return c.el.click();
+    if (!c.in) { c.el.click(); if (typeof c.el.onclick === "function") c.el.onclick({ type: "click", target: c.el }); return; } // the harness's click() leaves out onclick, which the question box uses
     const key = c.attr.replace(/^data-/, "").replace(/-(\w)/g, (_, x) => x.toUpperCase()), button = { dataset: { [key]: c.value } };
     this.app.dispatch(c.in, { type: "click", target: { closest: () => button } }); // no id of its own: its container hears the click, as in the page
   }
@@ -161,6 +181,11 @@ class Player {
       }
       case "type": { const { el } = this.reach(a[0]); el.value = a[1]; for (const type of ["input", "change"]) el.dispatchEvent({ type }); break; }
       case "choose": {
+        if (a[0].endsWith(" > Soundfonts")) { // the fonts, once that line is open
+          const row = (this.app.el("voicemenu").children ?? []).flatMap(k => k.children ?? []).find(b => b.textContent === a[1] + " ›");
+          (row ?? fail(`"${a[1]}" is not in the list of SoundFonts`)).click();
+          break;
+        }
         if (a[0] !== "File menu: Open") throw new Error(`the web driver cannot pick from "${a[0]}" yet`);
         const title = this.val(`songTitleOf(${JSON.stringify(FOLDER + a[1] + ".mid")})`); // the list shows a song's title, made from its name
         const is = b => typeof b.textContent === "string" && b.textContent.replace(/\s+[✓·].*$/, "").trim() === title;
@@ -211,6 +236,7 @@ class Player {
       case "label": if (this.label(a[0]) !== a[1]) fail(`${a[0]} should say "${a[1]}", and it says "${this.label(a[0])}"`); return;
       default: throw new Error(`the web driver has no step "${verb}"`);
     }
+    if (this.app.sent) fail(`it sent something to GitHub: ${this.app.sent}`);
     await this.wait(STEP_MS * 3); // the app's click handlers are async
   }
 }

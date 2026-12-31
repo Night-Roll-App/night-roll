@@ -1715,6 +1715,9 @@ listening pass. Docs: tools/ps2/INTEGRATION.md (new), NIGHT-ROLL.md
 
 ## Game instrument libraries: load any SoundFont 2 — DONE 2026-09-28 (untested by ear)
 
+(Since 2027-01-01, #4070: an import sends nothing. The button in a track's menu, under
+Soundfonts, puts one at GitHub after its question: `ownFontPut`, src/import/capture.js.)
+
 `tools/instruments/sf2.mjs` (browser-clean, no Node imports) reads any
 .sf2 — a fan-made game font, a better piano, anything — into the same
 in-memory shape `play.mjs` already plays, resolving the real SF2

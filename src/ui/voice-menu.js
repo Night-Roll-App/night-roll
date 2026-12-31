@@ -46,7 +46,13 @@ import { renderGameInstNav } from "./sheets.js";
 import { gameVoiceId } from "../audio/voices.js";
 import { instAudition } from "./sheets.js";
 import { gameInstUsedBySong } from "./sheets.js";
-import { sf2Registry } from "./sheets.js";
+import { SITE_NSF_REPO } from "../edition.js";
+import { cfg } from "../platform/storage.js";
+import { folderActive } from "../platform/folder.js";
+import { writeToken } from "../sync/publish.js";
+import { appConfirmImpl as appConfirm } from "./chrome.js";
+import { sf2Registry, openSettingsSheet, cfgShowPane } from "./sheets.js";
+import { ownFontAt, ownFontPut, ownFontSize, ownFontGoing, ownFontSaid, SF2_SIZE_WARN, SF2_SIZE_REFUSE } from "../import/capture.js";
 import { resumeAudio } from "../audio/engine.js";
 import { openMaster } from "../audio/engine.js";
 import { previewOut } from "../audio/engine.js";
@@ -331,7 +337,7 @@ export function buildVoiceMenu(ti) { // content only — picks refresh in place;
     gb.addEventListener("click", () => { S.voiceMenuGroup = GAME_FAMILY; S.voiceMenuGameVault = null; S.voiceMenuGameSub = null; S.voiceMenuGameSys = null; buildVoiceMenu(ti); });
     menu.appendChild(gb);
     const sb = document.createElement("button");
-    sb.className = "fitem";
+    sb.className = "fitem"; sb.id = "vmsoundfonts";
     const sholds = cur.startsWith("sf2:");
     sb.textContent = SF2_FAMILY + "  ›" + (sholds ? "   (" + curLabel + ")" : "");
     sb.addEventListener("click", () => { S.voiceMenuGroup = SF2_FAMILY; S.voiceMenuSf2Slug = null; buildVoiceMenu(ti); });
@@ -592,6 +598,7 @@ export async function renderSf2Nav(container, nav, opts) {
   }
   // level 2: that font's presets, bank:program name, natural sort
   container.appendChild(opts.rowFactory("‹ " + opts.fontsListLabel, () => { nav.slug = null; go(); }, true));
+  if (opts.underBack) opts.underBack(nav.slug);
   const loading = opts.rowFactory("loading presets…", () => {}, true);
   container.appendChild(loading);
   let font;
@@ -714,10 +721,62 @@ export function buildPatchEditor(ti, menu, tr) {
     menu.appendChild(row);
   }
 }
+// Whether one of the person's own fonts is at GitHub, and the button that puts it there after its question (to-do #4070; the
+// iPad's OwnInstrumentPlace, in the same spot and words). While songs are saved in a folder it only says where the font is.
+const ownFontSizeWords = n => n < 1e6 ? "It is under 1 MB." : "It is " + Math.round(n / 1e6) + " MB.";
+const ownFontShown = {box: null, slug: null}; // the one in the menu now
+export async function ownFontPaint(box, slug) {
+  const name = (sf2Registry().find(f => f.slug === slug) || {}).name || slug, repo = cfg().nsfRepo;
+  const missing = !writeToken() ? "signIn" : !repo ? "place" : null, away = folderActive();
+  const show = (words, button, onClick) => {
+    const h = document.createElement("div");
+    h.className = "ownfontname"; h.textContent = name;
+    const p = document.createElement("div");
+    p.className = "ownfontsays"; p.setAttribute("role", "status"); p.textContent = words;
+    box.innerHTML = ""; box.appendChild(h); box.appendChild(p);
+    if (!button) return;
+    const b = document.createElement("button");
+    b.className = "ownfontput"; b.id = "ownfontput"; b.textContent = button; b.addEventListener("click", onClick);
+    box.appendChild(b);
+  };
+  const going = () => show("Putting it in " + repo + " at GitHub… You can go on with your song.");
+  if (ownFontGoing.has(slug)) { going(); return; }
+  const size = await ownFontSize(slug);
+  if (!size && (away || !repo)) return;
+  if (!away && repo && !box.children.length) show("Looking whether it is at GitHub…");
+  const at = away || !repo ? "away" : await ownFontAt(slug);
+  if (ownFontGoing.has(slug)) { going(); return; }
+  if (at === "there") { show("✓ Also in your place at GitHub, " + repo + "."); return; }
+  if (at === "another") { show("A different instrument called " + slug + ".sf2 is in your place at GitHub already, and it stays as it is. This one stays on this device."); return; }
+  if (!size) { box.innerHTML = ""; return; } // not on this device any more: nothing to put there
+  if (size > SF2_SIZE_REFUSE) { show("Only on this device. " + ownFontSizeWords(size) + " GitHub takes files up to 95 MB. You can use it in your songs here."); return; }
+  const said = ownFontSaid.get(slug);
+  const words = said || (at === "unknown" ? "GitHub did not say whether it is there. " : missing || away ? "On this device. " : "Only on this device. ") + ownFontSizeWords(size);
+  if (away) { show(words); return; }
+  show(words, said ? "Try again…" : "Put it in my place at GitHub…", async () => {
+    if (missing) {
+      const go = await appConfirm(missing === "signIn" ? "Sign in at GitHub first" : "Choose a place first",
+        missing === "signIn" ? "For that you need a place of your own at GitHub, a website that keeps files. In Settings, GitHub, fill in 2 (token) and 3 (game files & instruments), then come back here. Until then the instrument stays on this device, and you can use it in your songs."
+          : "Choose a place for your instruments at GitHub first: Settings, GitHub, 3 (game files & instruments). Then come back here.", "Open Settings, GitHub", "Cancel", {plain: true, cancelFirst: true});
+      if (go) { document.getElementById("voicemenu").classList.remove("on"); openSettingsSheet(); cfgShowPane("github"); }
+      return;
+    }
+    const ok = await appConfirm("Put “" + name + "” at GitHub?", "It goes to " + repo + "." + (repo === SITE_NSF_REPO ? " This place belongs to Night Roll, not to you. It is used until you choose one of your own." : "")
+      + " Anybody who knows the name of that place, or follows it in Night Roll, can use the instrument. Put there only sounds you may share: your own, or ones whose maker allows it. " + ownFontSizeWords(size)
+      + (size > SF2_SIZE_WARN ? " That is big for GitHub and can take a while." : ""), "Put it there", "Cancel", {plain: true, cancelFirst: true, focusCancel: true});
+    if (!ok) return;
+    const done = ownFontPut(slug, name, repo);
+    going();
+    await done;
+    ownFontPaint(ownFontShown.slug === slug ? ownFontShown.box : box, slug); // a pick made meanwhile built the menu anew: the box on screen is another one
+  });
+}
 export function buildSf2VoicePicker(ti, menu, tr, cur) { // SF2_FAMILY: renderSf2Nav; a tap assigns + auditions, same contract as buildGameVoicePicker
   const nav = {slug: S.voiceMenuSf2Slug};
   const slug0 = nav.slug; // frozen: a stale async fill from a nav the user already left must not append
-  renderSf2Nav(menu, nav, {
+  const list = document.createElement("div"); // its own part of the menu: the presets, filled in late, used to land under the color
+  menu.appendChild(list);
+  renderSf2Nav(list, nav, {
     rowFactory: (label, onClick, dim) => {
       const b = document.createElement("button");
       b.className = "fitem";
@@ -728,6 +787,7 @@ export function buildSf2VoicePicker(ti, menu, tr, cur) { // SF2_FAMILY: renderSf
     },
     presetLabel: (label, preset) => (cur === sf2VoiceId(nav.slug, preset.bank, preset.program) ? "✓ " : "   ") + label,
     fontsListLabel: SF2_FAMILY,
+    underBack: slug => { const box = document.createElement("div"); box.className = "ownfont"; Object.assign(ownFontShown, {box, slug}); list.appendChild(box); ownFontPaint(box, slug); },
     backLabelAtTop: "Instruments",
     onBackAtTop: () => { S.voiceMenuGroup = null; buildVoiceMenu(ti); },
     onPreset: (font, slug, preset) => {
@@ -954,6 +1014,7 @@ export function initVoiceMenu1() {
     const menu = document.getElementById("voicemenu");
     if (!menu.classList.contains("on")) return;
     if (menu.contains(e.target)) return;
+    if (document.getElementById("confirmsheet").contains(e.target)) return; // the menu's own question (Put it in my place at GitHub…): its answer shows in the menu
     // only the chip the menu ALREADY belongs to is exempt (its own click handler
     // toggles/rebuilds it) — a tap on any OTHER track's chip is a tap-away, same
     // as tapping the roll (Josh, traced 2026-09-29: a stale menu stayed open,

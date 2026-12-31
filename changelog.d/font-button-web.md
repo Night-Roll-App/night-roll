@@ -1,0 +1,1 @@
+- An imported SoundFont stays on this device. While a GitHub token was set, it went to your place at GitHub by itself; now it goes there only when you press **Put it in my place at GitHub…** in a track's menu, under Soundfonts, and say yes to the question that names the place and says who can use it.

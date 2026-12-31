@@ -282,7 +282,8 @@ export function appConfirmImpl(title, body, okLabel, cancelLabel, opts = {}) { /
     document.addEventListener("keydown", esc, true);
     sheet.classList.add("on");
     // keyboard: focus lands on the sheet's button, not a text box (Return answers, Escape cancels)
-    const el = opts.plain && typeof ok.focus === "function" ? ok : null;
+    const first = opts.focusCancel ? cancel : ok; // opts.focusCancel: the answer sends something out — a stray Return must not
+    const el = opts.plain && typeof first.focus === "function" ? first : null;
     if (el) el.focus();
   });
   const p = S.confirmUp ? S.confirmUp.then(ask) : ask();

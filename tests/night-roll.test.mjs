@@ -3350,6 +3350,7 @@ test("help sheet covers every shipped feature (drift guard — extend this list 
   // one recognizable keyword per shipped feature; a missing one means the
   // help sheet silently drifted from the app (it happened to the key dial)
   const FEATURES = [
+    "Put it in my place at GitHub…",
     "A song in two versions, 8-bit and 16-bit", "A link to each version",
     "Game covers in File → Open",
     "The Mac away from home (the relay)",
@@ -9986,16 +9987,16 @@ test("soundfont: File → Import… routes a .sf2 (RIFF/sfbk sniff), keeps a dev
        globalThis.__idbPut = [];
        idbSf2Put = (slug, b) => { globalThis.__idbPut.push([slug, b.length]); return Promise.resolve(true); };
        localStorage.removeItem("ff1roll-sf2-index");
-       localStorage.setItem("ff1roll-ghtoken", "t"); // a repo IS configured by default (cfg().nsfRepo) — check-before-PUT says it's already there, so no further status line overwrites the result
+       localStorage.setItem("ff1roll-ghtoken", "t"); // a token and a repo (cfg().nsfRepo's default): the import still sends nothing (tests/own-font.test.mjs)
        // some unrelated ambient fetch (catalog/manifest polling) may also be in flight in
-       // this sandbox; only the soundfonts/ check matters to this test, so anything else
+       // this sandbox; only a soundfonts/ request matters to this test, so anything else
        // just hangs (never resolves) rather than completing with an error that would
        // overwrite noteinfo with an unrelated message
        fetch = async url => String(url).includes("soundfonts/") ? {ok: true, arrayBuffer: async () => new ArrayBuffer(0)} : new Promise(() => {});`);
   await run(`openPickedFiles([{name: "Community Piano.sf2", bytes: __sf2bytes}])`);
   assert.deepEqual(val(`globalThis.__idbPut`), [["community-piano", 24]], "the raw bytes are kept on this device (IndexedDB), not just parsed and dropped");
   assert.deepEqual(val(`sf2Registry()`), [{slug: "community-piano", name: "Community Piano"}], "the on-device index the voice menu's Soundfonts list reads");
-  assert.equal(val(`document.getElementById("noteinfo").textContent`), "✓ Community Piano: 2 presets — pick them in a track's voice menu under Soundfonts");
+  assert.equal(val(`document.getElementById("noteinfo").textContent`), "✓ “Community Piano” is on this device, with 2 sounds: choose them in the menu of a track, under Soundfonts.");
   // a soundfont a song opens with resolves straight from the in-memory cache filled at import — no re-fetch
   assert.equal(val(`sf2Fonts.has("community-piano")`), true);
 });
@@ -10013,7 +10014,7 @@ test("soundfont: with no game files & instruments repo configured, the import st
   assert.equal(val(`cfg().nsfRepo`), "");
   await run(`openPickedFiles([{name: "Loose Font.sf2", bytes: __sf2bytes}])`);
   assert.deepEqual(val(`sf2Registry().map(f => f.slug)`), ["loose-font"], "still usable on this device even with nowhere to share it");
-  assert.match(val(`document.getElementById("noteinfo").textContent`), /stays on this device.*game files.*instruments repo/);
+  assert.match(val(`document.getElementById("noteinfo").textContent`), /^✓ “Loose Font” is on this device, with 1 sound: choose it /);
 });
 
 test("soundfont: a garbled .sf2 (parseSf2 throws) reports the error and never reaches storage", async () => {

@@ -873,6 +873,12 @@
   #voicemenu.on { display: block; }
   #voicemenu .fitem { display: block; width: 100%; text-align: left; border: 0; background: none; border-radius: 6px; min-height: 40px; padding: 8px 10px; font-family: var(--mono); font-size: 0.8125rem; color: var(--text); cursor: pointer; white-space: pre; }
   #voicemenu .fitem:active { background: var(--panel); }
+  /* one's own SoundFont: whether it is at GitHub, and the button that puts it there (style guide: Secondary) */
+  #voicemenu .ownfont { max-width: 300px; padding: 4px 10px 10px; }
+  #voicemenu .ownfont:empty { display: none; }
+  #voicemenu .ownfontname { font-family: var(--mono); font-size: 0.8125rem; font-weight: 600; color: var(--text); margin-bottom: 4px; overflow-wrap: anywhere; }
+  #voicemenu .ownfontsays { font-size: 0.8125rem; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+  #voicemenu .ownfontput { margin-top: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); color: var(--text); }
   #voicemenu input[type=text] { background: var(--panel); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; min-height: 40px; box-sizing: border-box; font-family: var(--mono); font-size: 0.8125rem; }
   /* Note menu (DAW F2): the voice menu's family — a small popover at the
      finger, above the sheets, never docked (src/input/gestures.js openNoteMenu) */
@@ -2136,6 +2142,7 @@
   #confirmsheet #cfOk.cfdanger { background: #C23B48; border-color: #C23B48; color: #fff; } /* style guide: Destructive (bad-fill, white text 5.2:1) */
   #confirmsheet h2.cfplain { font-family: inherit; font-size: 0.8125rem; letter-spacing: 0; color: var(--text); } /* sentence-case titles (style guide; the mic sheets) */
   #confirmsheet .sheetgrip { display: none; } /* a question has no size to drag: the corner triangle was a stray (#1135) */
+  @media (pointer: coarse), (max-width: 600px) { #confirmsheet button { min-height: 44px; } }
   body[data-edition="player"] #confirmsheet button { min-height: 44px; } /* touch targets on the phone and tablet */
   #playerbody .psspacefoot { flex-wrap: wrap; }
   #playerbody .psspacefoot #pspaceline { flex: 1 1 14em; }

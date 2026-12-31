@@ -1,0 +1,14 @@
+{"name": "A SoundFont of your own goes to GitHub only after its question",
+ "song": "tune",
+ "steps": [
+   ["tap", "Track chips: select, mute, solo, hide > menu"],
+   ["tap", "Track menu: name, colour, pan, volume, voices, drums > Soundfonts"],
+   ["choose", "Track menu: name, colour, pan, volume, voices, drums > Soundfonts", "Old piano"],
+   ["shows", "One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > put"],
+   ["hides", "One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > yes"],
+   ["tap", "One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > put"],
+   ["shows", "One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > yes"],
+   ["tap", "One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > cancel"],
+   ["hides", "One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > yes"],
+   ["shows", "One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > put"],
+   ["expect", "note list", "=", "seed"]]}
