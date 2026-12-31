@@ -1,0 +1,9 @@
+{"name": "Write part asks for its last bar and offers Write",
+ "song": "tune",
+ "steps": [
+   ["tap", "Header: Edit menu"],
+   ["tap", "Edit menu: Write part"],
+   ["type", "Write part: to bar, who writes, takes > to bar", "2"],
+   ["shows", "partsheet: ✎ Write (pwwrite) > button"],
+   ["expect", "can undo", "=", "no"],
+   ["expect", "note list", "=", "seed"]]}

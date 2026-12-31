@@ -25,8 +25,11 @@ export async function openApp(test, { songs, list, root = ROOT }) {
   const app = await createApp({ intervals: true, root }), html = readFileSync(path.join(root, "index.html"), "utf8");
   const val = code => { const s = app.run(`JSON.stringify(${code})`); return s === undefined ? undefined : JSON.parse(s); };
   // the harness leaves document.querySelectorAll out so the page-only wiring at boot stays off; some click handlers use it
-  // bare, so from here on it finds nothing. gridchip is then looked into by syncDurSeg.
-  app.run("document.querySelectorAll = () => []");
+  // bare, so from here on both find the buttons the app itself put into a group ("#drstyle button", "#drstyle button.active",
+  // the Drummer's and the Bassist's settings) and nothing else. gridchip is then looked into by syncDurSeg.
+  const under = el => (el.children || []).flatMap(k => [k, ...under(k)]);
+  app.context.__buttons = sel => { const m = /^#([\w-]+) button(\.active)?$/.exec(sel); return m ? under(app.el(m[1])).filter(k => !m[2] || k.classList.contains("active")) : []; };
+  app.run("document.querySelectorAll = s => __buttons(s); document.querySelector = s => __buttons(s)[0] ?? null");
   app.el("gridchip").querySelector = () => null;
   app.el("dpdiv").value = "2"; // the squares per beat index.html marks as selected (8ths)
   const names = [test.song].flat();

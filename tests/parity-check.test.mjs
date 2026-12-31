@@ -195,6 +195,12 @@ test("parity: a // inside a Swift string is not a comment, so the control after 
   assert.equal(r.count, 1);
 });
 
+test("parity: an id that depends (id: a == \"x\" ? \"one\" : \"two\") counts as both; a default for a missing text is no id", () => {
+  const ids = P.ipadFile('Bar(id: prefix == "dr" ? "dr-generate" : "\\(prefix)-write", on: true)\nw(closeID: busy ? "a-cancel" : "a-close")\n.task(id: at) { repo = saved ?? "" }').ids.map(c => c.id ?? c);
+  assert.deepEqual(ids.filter(Boolean).sort(), ["\\(prefix)-write", "a-cancel", "a-close", "dr-generate"]);
+  assert.ok(!ids.includes(""));
+});
+
 test("parity: THIS repo's screen and parity/list.json agree (a change people can see needs its row)", () => {
   const r = P.run(ROOT);
   assert.deepEqual(r.bad, [], "\n" + r.bad.slice(0, 30).join("\n") + "\nRun: node tools/parity-check.mjs");
