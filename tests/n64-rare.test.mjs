@@ -789,7 +789,7 @@ test("songs an older reader read wrong are read again by themselves: new notes, 
       await idbNsfPut("made-up-party", null, {[b]: {n: 1, secs: 74.5, bytes: __files[b]}}, "usf", {"made-up.usflib": __lib});
     }
     draftWrite("albums/n64/other/a.mid", {title: "Other", capture: true, ppq: 96, timesig: [4, 4], tempos: parsed.tempos, tracks: wrong});
-    draftWrite("albums/snes/other/b.mid", {title: "Snes", capture: true, ppq: 96, timesig: [4, 4], tempos: parsed.tempos, tracks: wrong});
+    draftWrite("albums/genesis/other/b.mid", {title: "Genesis", capture: true, ppq: 96, timesig: [4, 4], tempos: parsed.tempos, tracks: wrong});
     await idbNsfPut("other", null, {a: {n: 1, secs: 5, bytes: __files["first-song"]}}, "usf", {"made-up.usflib": __lib});
   })()`);
   const read = async b => JSON.parse(await app.run(`(async () => { const d = await draftRead(${at(b)}), r = await idbNsfGet("made-up-party"); return JSON.stringify({p: d.tracks.flatMap(t => t.notes.map(n => n.p)), title: d.title, order: d.order, composer: d.composerUser, mine: d.effectUser, effect: d.effect, rev: d.readRev, anns: JSON.parse(songLS.getItem("ff1roll-notes-" + ${at(b)}) || "[]").map(a => a.text), secs: r.tracks["${b}"].secs, kept: !!r.tracks["${b}"].bytes, loud: loudCacheGet(${at(b)}, true)}); })()`));
@@ -809,7 +809,7 @@ test("songs an older reader read wrong are read again by themselves: new notes, 
   });
   const other = JSON.parse(await app.run(`(async () => JSON.stringify(await draftRead("albums/n64/other/a.mid")))()`));
   assert.deepEqual([other.readRev, other.tracks.length > 0, other.title], [3, true, "Other"], "only marked");
-  assert.equal(app.run(`JSON.parse(songLS.getItem("ff1roll-draft-albums/snes/other/b.mid")).readRev`), undefined, "no other system is looked at");
+  assert.equal(app.run(`JSON.parse(songLS.getItem("ff1roll-draft-albums/genesis/other/b.mid")).readRev`), undefined, "no other system is looked at");
   app.run("__M.sequenceOfSet = () => { throw new Error('read again'); }; idbNsfGet = async () => { throw new Error('opened again'); }");
   assert.equal(await app.run("impReaderBackfill()"), 0, "once");
 });
