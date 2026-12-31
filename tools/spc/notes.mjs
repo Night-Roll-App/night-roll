@@ -35,6 +35,7 @@ const DEFAULT_ROOT_MIDI = 72; // the "PITCH $1000 = C5" folklore, used only when
 //    which ranks those candidates and stands alone for one-shot samples.
 // Confidence is reported, never hidden: "high" when both agree, "medium"
 // for a clean single estimate, "low" for a weak peak, "none" for noise.
+// A root that readers before 2027 read otherwise carries `was`, the MIDI root they gave it (spcRepitched).
 export function estimateRoot(inst) {
   const pcm = inst.pcm;
   const none = {periodSamples: null, rootHz: null, rootMidi: DEFAULT_ROOT_MIDI, confidence: "none", clarity: 0};
@@ -61,33 +62,15 @@ export function estimateRoot(inst) {
   if (energy < 1e-3) return none; // digital silence
   const maxLag = Math.min(Math.floor(N / 2), 2000); // 16 Hz floor
   if (maxLag < 2) return none;
-  const nsdf = new Float64Array(maxLag + 1);
-  for (let tau = 1; tau <= maxLag; tau++) {
-    let acf = 0, m = 0;
-    for (let i = 0; i + tau < N; i++) { acf += x[i] * x[i + tau]; m += x[i] * x[i] + x[i + tau] * x[i + tau]; }
-    nsdf[tau] = m > 0 ? 2 * acf / m : 0;
-  }
+  const nsdf = nsdfOf(x, maxLag);
   const at = (lag) => { // nsdf at a fractional lag
     const lo = Math.floor(lag), hi = Math.ceil(lag);
     if (lo < 1 || hi > maxLag) return -1;
     return lo === hi ? nsdf[lo] : nsdf[lo] + (nsdf[hi] - nsdf[lo]) * (lag - lo);
   };
   // free estimate: McLeod's peak picking — first peak above 0.8 × the tallest
-  const peaks = [];
-  let i = 1;
-  while (i < maxLag && nsdf[i] > 0) i++;      // leave the zero-lag lobe
-  while (i < maxLag) {
-    while (i < maxLag && nsdf[i] <= 0) i++;    // wait for a positive crossing
-    let best = -1, bi = -1;
-    while (i < maxLag && nsdf[i] > 0) { if (nsdf[i] > best) { best = nsdf[i]; bi = i; } i++; }
-    if (bi > 0) peaks.push({lag: bi, val: best});
-  }
-  const refine = (p) => { // parabolic refinement around the integer peak
-    const a = nsdf[p.lag - 1] ?? p.val, b = p.val, c = nsdf[p.lag + 1] ?? p.val;
-    const denom = a - 2 * b + c;
-    const shift = denom ? 0.5 * (a - c) / denom : 0;
-    return p.lag + (Math.abs(shift) < 1 ? shift : 0);
-  };
+  const peaks = nsdfPeaks(nsdf);
+  const refine = p => refinePeak(nsdf, p);
   let free = null;
   if (peaks.length) {
     const tallest = Math.max(...peaks.map(p => p.val));
@@ -147,8 +130,79 @@ export function estimateRoot(inst) {
   if (looped && looped.k === 1 && inst.loopLength > 1024) confidence = "low";
   if (period < 12 && confidence === "high") confidence = "medium";
   if (confidence === "none") return {...none, clarity};
-  const rootHz = SAMPLE_RATE / period;
-  return {periodSamples: period, rootHz, rootMidi: 69 + 12 * Math.log2(rootHz / 440), confidence, clarity};
+  const midiOfPeriod = p => 69 + 12 * Math.log2(SAMPLE_RATE / p / 440);
+  const inner = looped && looped.k === 1 ? periodInLoop(inst) : null, was = midiOfPeriod(period);
+  if (inner) { period = inner.period; clarity = inner.clarity; confidence = "medium"; }
+  return {periodSamples: period, rootHz: SAMPLE_RATE / period, rootMidi: midiOfPeriod(period), confidence, clarity, ...(inner ? {was} : {})};
+}
+
+const nsdfOf = (x, maxLag) => {
+  const out = new Float64Array(maxLag + 1), N = x.length;
+  for (let tau = 1; tau <= maxLag; tau++) {
+    let acf = 0, m = 0;
+    for (let i = 0; i + tau < N; i++) { acf += x[i] * x[i + tau]; m += x[i] * x[i] + x[i + tau] * x[i + tau]; }
+    out[tau] = m > 0 ? 2 * acf / m : 0;
+  }
+  return out;
+};
+const nsdfPeaks = nsdf => { // the top of every positive stretch after the zero-lag lobe
+  const peaks = [], end = nsdf.length - 1;
+  let i = 1;
+  while (i < end && nsdf[i] > 0) i++;
+  while (i < end) {
+    while (i < end && nsdf[i] <= 0) i++;
+    let best = -1, bi = -1;
+    while (i < end && nsdf[i] > 0) { if (nsdf[i] > best) { best = nsdf[i]; bi = i; } i++; }
+    if (bi > 0) peaks.push({lag: bi, val: best});
+  }
+  return peaks;
+};
+const refinePeak = (nsdf, p) => { // parabolic refinement around the integer peak
+  const a = nsdf[p.lag - 1] ?? p.val, b = p.val, c = nsdf[p.lag + 1] ?? p.val;
+  const denom = a - 2 * b + c, shift = denom ? 0.5 * (a - c) / denom : 0;
+  return p.lag + (Math.abs(shift) < 1 ? shift : 0);
+};
+
+// The loop taken for one period of the wave (k = 1) though it holds many. A loop need not close on a whole number of
+// cycles: 896 samples of a 66-sample wave are 13.6 of them. Every pass then jumps in the wave, so a cycle in the tiled
+// loop is less like the next one than the loop is like itself (always exactly 1), no L/k is near the peak, and the loop
+// length was all that was left: a melody stood in the roll 45 semitones low, half of it under the lowest MIDI note.
+// So ONE pass is asked, which has no jump in it. The traps, each seen in real sets:
+//  - a loop that IS one cycle, with a loud overtone in it, resembles itself at that overtone too (a set of
+//    80-sample waves: 0.98 at lag 17). A cycle that long would be far below any melody only from LONG_CYCLE on (62 Hz);
+//    a shorter loop is one cycle unless it holds a broken number of them and the sound before the loop repeats at the
+//    same lag (a 176-sample loop is 0.92 like itself at 40, and the sound before it says 172: it stays);
+//  - hiss is like itself a few samples later (lag 5 to 7), noise and struck metal weakly everywhere, a chord of no
+//    common period likewise: under INNER_MIN_PERIOD or INNER_LIKE nothing is claimed and the loop length stands. A
+//    wave comes back the time after too, a cymbal's band of noise hardly: INNER_TWICE is the mean of both.
+const LONG_CYCLE = 512, INNER_MIN_PERIOD = 12, INNER_LIKE = 0.7, INNER_TWICE = 0.6, INNER_SHORT = 0.8, INNER_FIRST = 0.85;
+function periodInLoop({pcm, loopStart, loopLength: L}) {
+  const centred = (from, to) => { const a = Float64Array.from(pcm.subarray(from, to)), m = a.reduce((s, v) => s + v, 0) / a.length; return a.map(v => v - m); };
+  const first = ps => { const top = Math.max(...ps.map(p => p.val)); return ps.find(p => p.val >= INNER_FIRST * top); };
+  const most = Math.min(Math.floor(L / 3), 2000), one = nsdfOf(centred(loopStart, loopStart + Math.min(L, 8192)), Math.ceil(2.04 * most) + 1);
+  const p = first(nsdfPeaks(one.subarray(0, most + 1))); // three cycles at least
+  if (!p || p.lag < INNER_MIN_PERIOD || p.val < INNER_LIKE) return null;
+  const period = refinePeak(one, p);
+  const next = Math.max(...one.subarray(Math.floor(2 * period * 0.98), Math.ceil(2 * period * 1.02) + 1)); // there: period is a third of the loop at most
+  if (!((p.val + next) / 2 >= INNER_TWICE)) return null;
+  if (L < LONG_CYCLE) {
+    if (p.val < INNER_SHORT) return null;
+    if (Math.abs(L / period - Math.round(L / period)) < 0.1 || loopStart < 3 * period) return null;
+    const before = nsdfOf(centred(Math.max(0, loopStart - 2048), loopStart), Math.min(loopStart, 2048) >> 1);
+    const top = Math.max(0.5, ...nsdfPeaks(before).map(q => q.val)), near = before.slice(Math.floor(period * 0.96), Math.ceil(period * 1.04) + 1);
+    if (Math.max(...near) < INNER_FIRST * top) return null;
+  }
+  return {period, clarity: p.val};
+}
+
+// Did a reader before 2027 write notes of this song at another pitch? For the songs a device already holds
+// (src/import/read-again.js): only those are captured again. capture: runSPC's.
+export async function spcRepitched(capture) {
+  let any = false;
+  for (const inst of capture.instruments.values()) { if (estimateRoot(inst).was != null) { any = true; break; } await microYield(); }
+  if (!any) return false; // most songs: the notes need not be made
+  const {events, instruments} = await reconstructAsync(capture), was = new Map(instruments.filter(i => i.root.was != null).map(i => [i.key, i.root.was - i.root.rootMidi]));
+  return events.some(e => e.noiseClock === undefined && was.has(e.instrument) && Math.round(e.midi + e.cents / 100 + was.get(e.instrument)) !== e.midi);
 }
 
 // Attach a root to every captured instrument: user override first

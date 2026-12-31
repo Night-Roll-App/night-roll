@@ -117,7 +117,8 @@ for (const [mode, extra] of [["store off", {idb: false}], ["song store live", {}
   assert.equal(app.run("kvState().mode"), extra.idb === false ? "off" : "live");
   app.context.fetch = bundleFetch();
   for (let i = 0; i < 400 && !app.run("S.songKey"); i++) await new Promise(r => setTimeout(r, 5));
-  app.run("S.played = []; play = async () => { S.played.push(S.songKey); }; stop = () => {}; updateChipBtnImpl = async () => {}; playGateWait = async () => {}");
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout; // the song is asked first whether it must be read again, and that waits on a clock
+  app.run("S.played = []; play = Object.assign(async () => { S.played.push(S.songKey); }, {gen: 0}); stop = () => {}; updateChipBtnImpl = async () => {}; playGateWait = async () => {}"); // gen: the app's own play counts its starts, and readFirst counts with it
   fillStore(app);
   const g = () => app.run(`playerGames().find(x => x.id === "loc:snes/wild-guns")`);
   assert.equal(g().songs.length, 2);

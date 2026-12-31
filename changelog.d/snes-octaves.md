@@ -1,0 +1,1 @@
+- Super Nintendo: some instruments stood octaves too low in the roll, or under it where no note is drawn. They stand where they sound now. The songs it changes are read again by themselves, the others stay as they are. Their sound was right and stays the same.

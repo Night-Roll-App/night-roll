@@ -10,20 +10,21 @@ export const TEST_MELODY_MIDI = [60, 64, 67, 72];   // C4 E4 G4 C5
 export const TEST_TICK_TARGET = 250;                // timer 0: 8000 / 250 = 32 ticks/s
 export const TEST_TICKS_PER_NOTE = 16;              // 500 ms = a quarter at 120 bpm
 
-export function makeTestSPC() {
+// sample, loopStart, rootHz: another instrument for the same tune (loopStart a multiple of 16)
+export function makeTestSPC({sample = null, loopStart = 0, rootHz = TEST_ROOT_HZ} = {}) {
   const ram = new Uint8Array(0x10000);
   const CODE = 0x0200, DIR_PAGE = 0x03, SAMPLE = 0x0400;
 
   // ---- sample: one period of a sine in 64 samples, looped whole
-  const pcm = new Int16Array(64);
-  for (let i = 0; i < 64; i++) pcm[i] = Math.round(12000 * Math.sin(2 * Math.PI * i / 64));
-  const brr = encodeBRR(pcm, {loopStart: 0});
+  const pcm = sample || new Int16Array(64);
+  if (!sample) for (let i = 0; i < 64; i++) pcm[i] = Math.round(12000 * Math.sin(2 * Math.PI * i / 64));
+  const brr = encodeBRR(pcm, {loopStart}), loop = SAMPLE + loopStart / 16 * 9;
   ram.set(brr, SAMPLE);
   const dir = DIR_PAGE << 8;
-  ram[dir] = SAMPLE & 0xFF; ram[dir + 1] = SAMPLE >> 8; ram[dir + 2] = SAMPLE & 0xFF; ram[dir + 3] = SAMPLE >> 8;
+  ram[dir] = SAMPLE & 0xFF; ram[dir + 1] = SAMPLE >> 8; ram[dir + 2] = loop & 0xFF; ram[dir + 3] = loop >> 8;
 
   // ---- PITCH per note: 4096 × f / root
-  const pitches = TEST_MELODY_MIDI.map(m => Math.round(4096 * 440 * 2 ** ((m - 69) / 12) / TEST_ROOT_HZ));
+  const pitches = TEST_MELODY_MIDI.map(m => Math.round(4096 * 440 * 2 ** ((m - 69) / 12) / rootHz));
 
   const code = [];
   const emit = (...b) => code.push(...b);

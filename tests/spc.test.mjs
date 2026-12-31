@@ -6,11 +6,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { makeTestSPC, TEST_ROOT_HZ, TEST_MELODY_MIDI, TEST_TICKS_PER_NOTE, TEST_TICK_TARGET } from "../tools/spc/make-test-spc.mjs";
 import { parseSPC, runSPC, parseXid6, parseTrackName } from "../tools/spc/spc.mjs";
-import { reconstruct, reconstructAsync, toNotesTxt, estimateRoot, pitchName, TICK_SEC, SAMPLE_RATE, DRUM_MIN_HITS, DRUM_MAX_MEDIAN_DUR_SEC, spcRebin, SPC_SHAPE, PAN_STEP, rootFallback, isSpcKitGroup, SPC_KIT_PER_VOICE, SPC_KIT_GM_KEYS } from "../tools/spc/notes.mjs";
+import { reconstruct, reconstructAsync, toNotesTxt, estimateRoot, spcRepitched, pitchName, TICK_SEC, SAMPLE_RATE, DRUM_MIN_HITS, DRUM_MAX_MEDIAN_DUR_SEC, spcRebin, SPC_SHAPE, PAN_STEP, rootFallback, isSpcKitGroup, SPC_KIT_PER_VOICE, SPC_KIT_GM_KEYS } from "../tools/spc/notes.mjs";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createApp } from "./harness.mjs";
+import { createApp, makeFakeIdb } from "./harness.mjs";
 import { decodeBRR, encodeBRR } from "../tools/spc/brr.mjs";
 import { SPC700 } from "../tools/spc/cpu-spc700.mjs";
 import { DspVoices, RATE_PERIOD, OFF } from "../tools/spc/dsp-state.mjs";
@@ -224,6 +224,95 @@ test("root estimation: a long multi-period loop names the cycle, not the loop gr
   const sq = Int16Array.from({length: 16}, (_, i) => i < 8 ? 8000 : -8000);
   ram.set(encodeBRR(sq, {loopStart: 0}), 0x7000);
   assert.ok(Math.abs(estimateRoot(decodeBRR(ram, 0x7000, 0x7000)).rootHz - 2000) < 1);
+});
+
+// made-up samples whose loop does not close on a whole number of cycles (#4103)
+const wave = (n, period, parts, amp = 9000) => Int16Array.from({length: n}, (_, i) => Math.round(amp * parts.reduce((s, a, k) => s + a * Math.sin(2 * Math.PI * (k + 1) * i / period), 0)));
+const decoded = (pcm, loopStart) => { const ram = new Uint8Array(0x10000); ram.set(encodeBRR(pcm, {loopStart}), 0x1000); return decodeBRR(ram, 0x1000, 0x1000 + loopStart / 16 * 9); };
+const BROKEN = {pcm: wave(1504, 66, [1, 0.35, 0.15]), loopStart: 608}; // a loop of 896 samples: 13.6 cycles
+
+test("a loop that holds a broken number of cycles: the root is the wave's, not the loop's length (#4103)", () => {
+  const near = (r, period, what) => assert.ok(Math.abs(12 * Math.log2(r.periodSamples / period)) < 0.3, what + ": period " + r.periodSamples + ", expected " + period);
+  const a = estimateRoot(decoded(BROKEN.pcm, BROKEN.loopStart));
+  near(a, 66, "a melody"); assert.ok(Math.abs(a.was - (69 + 12 * Math.log2(32000 / 896 / 440))) < 0.1, "what older readers said: the loop, 45 semitones under it: " + a.was);
+  near(estimateRoot(decoded(wave(3408, 135, [1, 0.6, 0.3]), 1568)), 135, "13.6 cycles of a lower wave");
+  near(estimateRoot(decoded(wave(368, 35, [1, 0.3]), 176)), 35, "a short loop, 5.5 cycles, and the sound before it says the same");
+});
+
+test("a loop that is one cycle, hiss, noise and a chord keep the root they had (#4103)", () => {
+  const same = (pcm, loopStart, what) => { const r = estimateRoot(decoded(pcm, loopStart)); assert.equal(r.was, undefined, what + ": " + JSON.stringify(r)); return r; };
+  // one cycle of 80 samples with a loud overtone near its 4.7th part, as a synthesizer's single waves have
+  const one = Int16Array.from({length: 80}, (_, i) => Math.round(2500 * Math.sin(2 * Math.PI * i / 80) + 9000 * Math.sin(2 * Math.PI * i / 17)));
+  assert.equal(Math.round(same(one, 0, "one cycle").periodSamples), 80);
+  // the same in a sample with a beginning of its own, which repeats at the loop's length
+  const cyc = Array.from({length: 176}, (_, i) => Math.round(5000 * Math.sin(2 * Math.PI * i / 176) + 6000 * Math.sin(2 * Math.PI * i / 40)));
+  assert.equal(Math.round(same(Int16Array.from({length: 880}, (_, i) => cyc[i % 176]), 704, "one cycle with a beginning").periodSamples), 176);
+  let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF; return (seed >> 8 & 0x3FFF) - 0x2000; };
+  same(Int16Array.from({length: 1504}, rnd), 608, "noise");
+  same(Int16Array.from({length: 1504}, (_, i) => Math.round(9000 * Math.sin(2 * Math.PI * i / 5.3)) + (rnd() >> 3)), 608, "hiss: like itself a few samples later");
+  // three notes at once, no common period within the loop
+  same(Int16Array.from({length: 1504}, (_, i) => Math.round(4000 * (Math.sin(2 * Math.PI * i / 97) + Math.sin(2 * Math.PI * i / 77) + Math.sin(2 * Math.PI * i / 64.7)))), 608, "a recorded chord");
+});
+
+test("a song with such a sample stands at its written notes, and is told from one that was always right (#4103)", async () => {
+  const cap = runSPC(parseSPC(makeTestSPC({sample: BROKEN.pcm, loopStart: BROKEN.loopStart, rootHz: 32000 / 66}).buffer), 4.2);
+  assert.deepEqual(reconstruct(cap).events.slice(0, 4).map(e => e.midi), TEST_MELODY_MIDI);
+  assert.equal(await spcRepitched(cap), true);
+  assert.equal(await spcRepitched(runSPC(parseSPC(makeTestSPC().buffer), 4.2)), false);
+});
+
+test("Super Nintendo songs on a device: one whose notes stood octaves low is read again by itself, once; what is his stays; the others are only marked (#4103)", async () => {
+  const app = await createApp({edition: "player", idb: makeFakeIdb()}), M = {};
+  app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout;
+  for (const f of ["spc/spc", "nsf/notes", "nsf/midi-write", "spc/notes"]) Object.assign(M, await import("../tools/" + f + ".mjs"));
+  app.context.__M = M; app.context.__low = makeTestSPC({sample: BROKEN.pcm, loopStart: BROKEN.loopStart, rootHz: 32000 / 66}); app.context.__right = makeTestSPC();
+  app.run("chipModules.cache = Object.assign(chipModules.cache || {}, {spc: __M}); S.capWorkerOff = true");
+  await app.run(`(async () => {
+    await kvOpen();
+    const old = p => [{name: "voice0", notes: [{t: 0, d: 96, p, v: 90, ch: 0}]}];
+    for (const [b, bytes] of [["low", __low], ["right", __right], ["his-copy", null]]) {
+      const k = "albums/snes/made-up/" + b + ".mid";
+      draftWrite(k, {savedStamp: 0, dirty: true, title: "His " + b, order: 2, composerUser: "Him", effectUser: "song", ...(bytes ? {capture: true} : {}), notesRev: 1, ppq: 96, timesig: [4, 4], tempos: [{tick: 0, sec: 0, usq: 500000}], tracks: old(15)});
+      songLS.setItem("ff1roll-notes-" + k, JSON.stringify([{b1: 1, q1: 2, b2: null, q2: null, text: "his note"}]));
+      songLS.setItem(loudCacheSlot(k), JSON.stringify({lufs: -9, peak: 1}));
+      await idbNsfPut("made-up", null, {[b]: {n: 1, secs: 4, bytes: bytes || __low}}, "spc", {});
+    }
+  })()`);
+  const read = async b => JSON.parse(await app.run(`(async () => { const k = "albums/snes/made-up/${b}.mid", d = await draftRead(k); return JSON.stringify([d.title, d.order, d.composerUser, d.effectUser, JSON.parse(songLS.getItem("ff1roll-notes-" + k)).map(a => a.text), !!songLS.getItem(loudCacheSlot(k)), d.readRev || 0, [...new Set(d.tracks.flatMap(t => t.notes.map(n => n.p)))]]); })()`));
+  const his = b => ["His " + b, 2, "Him", "song", ["his note"], true];
+  assert.equal(await app.run("impReaderBackfill()"), 1);
+  assert.deepEqual(await read("low"), [...his("low"), 1, TEST_MELODY_MIDI]);
+  assert.deepEqual(await read("right"), [...his("right"), 1, [15]], "nothing of it changes");
+  assert.deepEqual(await read("his-copy"), [...his("his-copy"), 0, [15]], "a song that is his own, not a capture, is not touched");
+  assert.equal(await app.run("impReaderBackfill()"), 0, "once");
+});
+
+test("a full store: a song that cannot be marked as looked at still plays, and is not run again at every play; it is asked at the next start (#4103)", async () => {
+  for (const [b, bytes] of [["right", makeTestSPC()], ["low", makeTestSPC({sample: BROKEN.pcm, loopStart: BROKEN.loopStart, rootHz: 32000 / 66})]]) {
+    const app = await createApp({edition: "player", idb: makeFakeIdb()}), M = {}, k = "albums/snes/made-up/" + b + ".mid";
+    app.context.setTimeout = setTimeout; app.context.clearTimeout = clearTimeout;
+    for (const f of ["spc/spc", "nsf/notes", "nsf/midi-write", "spc/notes"]) Object.assign(M, await import("../tools/" + f + ".mjs"));
+    let looks = 0; M.spcRepitched = async cap => { looks++; return spcRepitched(cap); };
+    app.context.__M = M; app.context.__b = bytes;
+    app.run("chipModules.cache = Object.assign(chipModules.cache || {}, {spc: __M}); S.capWorkerOff = true");
+    await app.run(`(async () => {
+      await kvOpen();
+      draftWrite("${k}", {savedStamp: 0, dirty: true, title: "His", order: 1, capture: true, notesRev: 1, ppq: 96, timesig: [4, 4], tempos: [{tick: 0, sec: 0, usq: 500000}], tracks: [{name: "voice0", notes: [{t: 0, d: 96, p: 15, v: 90, ch: 0}]}]});
+      await idbNsfPut("made-up", null, {${b}: {n: 1, secs: 4, bytes: __b}}, "spc", {});
+      globalThis.__set = songLS.setItem; globalThis.__refused = 0;
+      songLS.setItem = () => { __refused++; const e = new Error("The quota has been exceeded."); e.name = "QuotaExceededError"; throw e; };
+      S.played = []; play = Object.assign(async () => { S.played.push(S.songKey); }, {gen: 0}); stop = () => {}; updateChipBtnImpl = async () => {}; playGateWait = async () => {};
+    })()`);
+    for (let n = 1; n <= 3; n++) {
+      await app.run(`playerQueueStart([["His", "${k}"]], 0)`); await app.run("S.readAgain.run");
+      assert.deepEqual([app.run("S.played.length"), app.run("S.played.at(-1)"), looks], [n, k, 1], b + ", play " + n);
+      assert.doesNotMatch(app.run("S.infoFull || ''"), /couldn't|quota/i);
+    }
+    assert.ok(app.run("__refused") > 0, "the mark was refused");
+    app.run("songLS.setItem = __set"); // room again: the whole pass, as at a start
+    await app.run("impReaderBackfill()");
+    assert.deepEqual([looks, app.run(`JSON.parse(songLS.getItem(draftStoreKey("${k}"))).readRev`)], [2, 1], b);
+  }
 });
 
 test("dumped KON register is a pending key-on; dumped ENVX alone is not a note", () => {

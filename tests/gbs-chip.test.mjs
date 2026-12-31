@@ -175,7 +175,7 @@ test("songs already on a device: the ones the old reader heard wrong are read ag
       songLS.setItem(loudCacheSlot(k), JSON.stringify({lufs: -9, peak: 1}));
       await idbNsfPut(dir, bytes, {[b]: {n: 1, secs: 6}}, "gbs");
     }
-    draftWrite("albums/snes/other/c.mid", {title: "Nes", capture: true, ppq: 96, timesig: [4, 4], tempos: [], tracks: was});
+    draftWrite("albums/genesis/other/c.mid", {title: "Genesis", capture: true, ppq: 96, timesig: [4, 4], tempos: [], tracks: was});
   })()`);
   const read = async (dir, b) => JSON.parse(await app.run(`(async () => { const k = "albums/game-boy/${dir}/${b}.mid", d = await draftRead(k), r = await idbNsfGet("${dir}"); return JSON.stringify({title: d.title, order: d.order, composer: d.composerUser, mine: d.effectUser, rev: d.readRev, tracks: d.tracks.map(t => t.name + ":" + t.notes.length), n: r.tracks["${b}"].n, secs: r.tracks["${b}"].secs, loud: songLS.getItem(loudCacheSlot(k)), anns: JSON.parse(songLS.getItem("ff1roll-notes-" + k) || "[]").map(x => x.text)}); })()`));
   assert.equal(await app.run("impReaderBackfill()"), 2);
@@ -187,7 +187,7 @@ test("songs already on a device: the ones the old reader heard wrong are read ag
   }
   const p = await read("plain", "b-song");
   assert.deepEqual([p.rev, p.tracks, p.secs, p.loud, p.anns], [2, ["pulse1:1"], 6, null, ["loop: 5.1", "his note"]], "marked; its loudness is measured again");
-  assert.equal(app.run(`JSON.parse(songLS.getItem("ff1roll-draft-albums/snes/other/c.mid")).readRev`), undefined);
+  assert.equal(app.run(`JSON.parse(songLS.getItem("ff1roll-draft-albums/genesis/other/c.mid")).readRev`), undefined);
   app.run("idbNsfGet = async () => { throw new Error('opened again'); }");
   assert.equal(await app.run("impReaderBackfill()"), 0, "once");
 });

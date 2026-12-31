@@ -66,7 +66,7 @@ test("a song that will not load: named in plain words, the next one plays, and t
   const draft = (title, extra) => JSON.stringify({capture: true, title, ppq: 96, timesig: [4, 4], tempos: [{tick: 0, usq: 500000, sec: 0}], tracks: [{name: "a", notes: [{t: 0, d: 96, p: 60, v: 90, ch: 0}]}], ...extra});
   const D = "ff1roll-draft-albums/nes/test-game/";
   const app = await createApp({edition: "player", storage: {[D + "a.mid"]: draft("Title", {tempos: [], tracks: []}), [D + "b.mid"]: draft("Field"), [D + "c.mid"]: draft("Cave", {tempos: []})}});
-  app.run(`S.__plays = []; play = async () => { S.__plays.push(S.songKey); };`);
+  app.run(`S.__plays = []; play = Object.assign(async () => { S.__plays.push(S.songKey); }, {gen: 0});`);
   app.run(`S.albumRun = {album: null, list: ["a", "b"].map((x, i) => [["Title", "Field"][i], "albums/nes/test-game/" + x + ".mid"]), idx: 0, passes: 1, gen: 0}`);
   await drive(app, "albumPlayIdx(0)");
   assert.deepEqual(j(app.run("S.__plays")), ["albums/nes/test-game/b.mid"], "on to the next song");

@@ -57,6 +57,8 @@ import { impCheckStale } from "./import-check.js";
 // PlayStation revision 3 and PlayStation 2 revision 2 (#3907): the notes of a smooth low sample stood octaves too high in
 // the roll, and those of a sample with a rate of its own (PlayStation 2) up to two; the sound was right. Only the songs
 // with such a note are read again.
+// Super Nintendo (revision 1, #4103): a sample whose loop holds a broken number of its cycles stood octaves too low, partly
+// under the roll. Only the songs with such a note are read again; their sound is the same, so its measured loudness stays.
 export const IMP_READ_REV = 1, IMP_N64_REV = 3, IMP_PSX_REV = 3, IMP_PS2_REV = 2;
 export const readRevOfChip = c => c === "usf" ? IMP_N64_REV : c === "psf" ? IMP_PSX_REV : c === "psf2" ? IMP_PS2_REV : IMP_READ_REV;
 const impReadOnce = async (sess, bytes, parsed, slot, secs, stated, abort) => {
@@ -75,6 +77,14 @@ async function impReadSlotAgain(sess, tr, key, abort) {
   const secs = Math.max(12, Math.min(300, Math.ceil(was * 2.5 + 4))), looped = /"loop: \d/.test(songLS.getItem("ff1roll-notes-" + key) || "");
   const cap = looped ? await read(secs, 0) : null;
   return cap && cap.looped ? cap : read(secs, was);
+}
+// a Super Nintendo song: "same" when its notes stood where they do now, else its new capture, as long as the import made it
+// (capture.js impCaptureRun: the length its tag states, else the one it was captured at)
+async function impReadSpcAgain(sess, tr, key, abort) {
+  const M = sess.M, parsed = M.parseSPC(tr.bytes), len = parsed.tags && parsed.tags.seconds || 0;
+  const secs = Math.max(12, Math.min(300, Math.ceil(len ? len + 1 : tr.secs || 75)));
+  const heard = await M.runSPCAsync(parsed, secs, () => { if (abort()) throw new Error("stopped"); }, 12);
+  return await M.spcRepitched(heard) ? impReadOnce(sess, tr.bytes, parsed, 1, secs, 0, abort) : "same";
 }
 // The songs of a one-file album the old reader heard nothing in (#3706): left out by the import, or by the playlist in the
 // zip, whose maker listened with the same reader. The album keeps its whole file, so they are read from it now, in the
@@ -134,6 +144,7 @@ export const IMP_READ_AGAIN = { // chip → how its stored songs are asked. rev:
   }},
   gbs: {album: true, ready: M => !!(M.gbsReadsAgain && M.gbsLeftOut), again: impReadSlotAgain, left: impReadLeftOut, to: IMP_LEFT_REV}, // album: the songs share the album's one file
   nsf: {album: true, ready: M => !!M.nsfReadsAgain, again: impReadSlotAgain},
+  spc: {ready: M => !!M.spcRepitched, again: impReadSpcAgain, sounds: "same"}, // sounds: only the notes were wrong
 };
 
 const stubOf = k => { try { return JSON.parse(songLS.getItem(draftStoreKey(k)) || "null"); } catch (err) { return null; } };
@@ -269,7 +280,7 @@ async function readRun(asked) {
       try {
         if (album.todo.length) {
           const began = performance.now(), k = r.song = album.todo[0], what = await readSong(album, k, abort).finally(() => { r.song = null; });
-          if (what === "full") return done; // no room for its notes: tried at the next start
+          if (what === "full") { r.tried.add(k); return done; } // no room for its notes: tried at the next start, not at every play till then
           album.todo.shift();
           if (what === "changed") done++;
           album.told.done++; if (what === "changed") { album.told.changed++; album.told.wrong = true; } else if (what === "failed") album.told.failed++;
@@ -356,7 +367,8 @@ export const READ_TRIES = 2; // a reader that died in a song (no memory) is aske
 async function readSong(a, k, abort) {
   const {R, sess, kind} = a, tr = a.tracks.get(k), r = S.readAgain;
   if (!dueTo(k, readRevOf(k))) return "same";
-  if (R.again || R.whole) readQuietOff(a, k, tr); // every one of its songs sounds different now
+  if (R.sounds === "same") { /* its loudness was measured right */ }
+  else if (R.again || R.whole) readQuietOff(a, k, tr); // every one of its songs sounds different now
   else if (!R.whole) {
     let rev = 0; try { rev = await a.ask(k, tr); } catch (err) { rev = 0; } // refused: it stays as it is
     if (!(rev > ((stubOf(k) || {}).readRev || 0))) { readMark(k, readRevOf(k)); return "same"; } // right already, or since it was last read
@@ -389,7 +401,7 @@ async function readSong(a, k, abort) {
     if (cap.loopAnchor) anns.unshift({b1: cap.loopAnchor[0], q1: cap.loopAnchor[1], b2: null, q2: null, text: "loop: " + cap.loopTarget[0] + "." + cap.loopTarget[1]});
     if (anns.length) songLS.setItem("ff1roll-notes-" + k, JSON.stringify(anns)); else songLS.removeItem("ff1roll-notes-" + k);
   }
-  readQuietOff(a, k, tr);
+  if (R.sounds !== "same") readQuietOff(a, k, tr); else impCheckStale(a.dir);
   await idbNsfPut(a.slug, null, {[baseOf(k)]: {...tr, secs: cap.secs}}, kind);
   const latest = await draftRead(k); // a title or a mark he changed while the files were saved stays; a deleted song stays gone
   if (!latest || !latest.capture || latest.readRev >= readRevOf(k)) return "same";

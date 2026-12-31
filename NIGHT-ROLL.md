@@ -10402,6 +10402,19 @@ to 4 % faster or slower than the tempo in the file; the capture keeps the file's
   one, and its lowest notes fall under the roll. A song that is quiet but for one loud moment stays quiet: its gain ends
   at `LOUD_PEAK_CAP`.
 
+### Super Nintendo instruments octaves too low in the roll (2027-01-01, #4103)
+
+- **Cause.** `tools/spc/notes.mjs estimateRoot` repeats the loop end to end and takes a peak of its likeness only where the
+  loop is a whole number of cycles. Many loops are not: 896 samples of a 66-sample wave are 13.6 cycles. The loop length
+  itself, always 1.00 like itself, was then the only one left, and the melody stood 45 semitones low. The sound was right.
+- **Mended** in `periodInLoop`: where the loop length would be the answer, one pass of the loop is asked, without the jump
+  at its seam. It must hold three cycles, come back twice, and not be hiss. A loop under 512 samples may be one cycle with
+  a loud overtone, so there the sound before the loop must repeat at the same lag.
+- **Songs on a device**: `IMP_READ_AGAIN.spc` (revision 1). The song is run once (`runSPCAsync`), `spcRepitched` says
+  whether a note moves (`root.was` is the older answer), and only then is it captured again, at the length its import used.
+  Its measured loudness stays, for the sound is the same.
+- **Left**: noise, struck metal and recorded chords have no period to find; the loop length still stands for them.
+
 ## N64: a song driver with one row per song (Mario Party 2 and 3, 2026-12-28, #3675)
 
 Both albums came in as one song 81 and 83 times. The rips' files each set one register (a0 at the parked PC:
