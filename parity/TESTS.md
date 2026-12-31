@@ -50,7 +50,7 @@ Start from the song "tune".
    - Then  Export score: with annotations > box  is on screen.
    - Then  exported  is  none.
 
-## Fill one bar with the drum pattern
+## Fill bars with the drum pattern
 
 `fill-a-bar-with-drums`
 
@@ -63,7 +63,7 @@ Start from the song "tune".
 5. Type "3" in  Drum pattern sheet: from, to, squares > to bar.
 6. Tap  drumsheet: Fill (dpfill).
    - Then  note list  has  2.1 C2 1/16, 2.1 F#2 1/16, 2.2 D2 1/16, 2.3 C2 1/16, 2.4 D2 1/16.
-   - Then  note list  does not have  1.1 C2 1/16, 3.1 C2 1/16.
+   - Then  note list  does not have  1.1 C2 1/16, 4.1 C2 1/16.
 7. Tap  Edit row: Undo.
    - Then  note list  is  what the song file says.
 
