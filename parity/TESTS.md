@@ -2,7 +2,7 @@
 
 Made by `node tools/shared-tests.mjs make` from the files in `parity/tests`. Do not edit this page.
 
-25 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
+26 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
 The web's are played without a browser, so its answers about what is on screen, hidden or written on a button come from the page's markup and the app's own changes to it, not from a drawn page.
 
 ## A note typed and not saved is kept, and its question goes away with Discard
@@ -244,6 +244,24 @@ Start from the song "empty". Also there: "tune".
    - Then  playing  is  no.
    - Then  position  is before  1.2.
    - Then  panel  is  none.
+
+## A SoundFont of your own goes to GitHub only after its question
+
+`own-font-asks-first`
+
+Start from the song "tune".
+
+1. Tap  Track chips: select, mute, solo, hide > menu.
+2. Tap  Track menu: name, colour, pan, volume, voices, drums > Soundfonts.
+3. Pick "Old piano" from  Track menu: name, colour, pan, volume, voices, drums > Soundfonts.
+   - Then  One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > put  is on screen.
+   - Then  One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > yes  is not on screen.
+4. Tap  One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > put.
+   - Then  One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > yes  is on screen.
+5. Tap  One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > cancel.
+   - Then  One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > yes  is not on screen.
+   - Then  One's own instruments (SoundFonts): only here or at GitHub too, and the button that puts one there, in a track's menu and in Publish > put  is on screen.
+   - Then  note list  is  what the song file says.
 
 ## A note just written with the pencil is selected
 

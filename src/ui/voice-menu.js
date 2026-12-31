@@ -337,7 +337,7 @@ export function buildVoiceMenu(ti) { // content only — picks refresh in place;
     gb.addEventListener("click", () => { S.voiceMenuGroup = GAME_FAMILY; S.voiceMenuGameVault = null; S.voiceMenuGameSub = null; S.voiceMenuGameSys = null; buildVoiceMenu(ti); });
     menu.appendChild(gb);
     const sb = document.createElement("button");
-    sb.className = "fitem";
+    sb.className = "fitem"; sb.id = "vmsoundfonts";
     const sholds = cur.startsWith("sf2:");
     sb.textContent = SF2_FAMILY + "  ›" + (sholds ? "   (" + curLabel + ")" : "");
     sb.addEventListener("click", () => { S.voiceMenuGroup = SF2_FAMILY; S.voiceMenuSf2Slug = null; buildVoiceMenu(ti); });
@@ -736,7 +736,7 @@ export async function ownFontPaint(box, slug) {
     box.innerHTML = ""; box.appendChild(h); box.appendChild(p);
     if (!button) return;
     const b = document.createElement("button");
-    b.className = "ownfontput"; b.textContent = button; b.addEventListener("click", onClick);
+    b.className = "ownfontput"; b.id = "ownfontput"; b.textContent = button; b.addEventListener("click", onClick);
     box.appendChild(b);
   };
   const going = () => show("Putting it in " + repo + " at GitHub… You can go on with your song.");

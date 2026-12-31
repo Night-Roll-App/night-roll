@@ -256,7 +256,11 @@ export function renderTrackbarImpl() {
     // ▾, a hold or a right-click: this track's menu. Only the selected chip shows its ▾ (chips are small); a hold works on
     // any chip and leaves the selection where it is (nr style guide "Tap, hold and ▾", to-do #2639)
     const openMenu = () => openVoiceMenu(ti, chip), vmenu = document.getElementById("voicemenu");
-    if (ti === S.selTrack) chip.append(chipArrow("track:" + ti, "Track menu, " + trName, openMenu, () => S.voiceMenuTi === ti && vmenu.classList.contains("on"), () => vmenu.classList.remove("on")));
+    if (ti === S.selTrack) {
+      const arrow = chipArrow("track:" + ti, "Track menu, " + trName, openMenu, () => S.voiceMenuTi === ti && vmenu.classList.contains("on"), () => vmenu.classList.remove("on"));
+      arrow.id = "trackarrow"; // one at a time: only the selected chip has it
+      chip.append(arrow);
+    }
     tapAndHold(chip, e => {
       if (trackPickJustHeld()) return;
       if (e.shiftKey) { trackPickStart(ti); return; } // Shift-click: select several, this one ticked
