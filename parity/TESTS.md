@@ -2,7 +2,7 @@
 
 Made by `node tools/shared-tests.mjs make` from the files in `parity/tests`. Do not edit this page.
 
-20 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
+21 tests that the web version and the iPad app must both pass. No test plays a sound: a test checks what the app would play and the file it exports.
 The web's are played without a browser, so its answers about what is on screen, hidden or written on a button come from the page's markup and the app's own changes to it, not from a drawn page.
 
 ## A note typed and not saved is kept, and its question goes away with Discard
@@ -81,6 +81,17 @@ Start from the song "tune".
    - Then  notes  is  6.
    - Then  selected  is  2.1 E4.
    - Then  can undo  is  yes.
+
+## Help opens the manual
+
+`help-opens`
+
+Start from the song "tune".
+
+- At the start  panel  is  none.
+
+1. Tap  Help: the manual > open.
+   - Then  panel  is  help.
 
 ## Insert a bar at the cursor, then delete it
 

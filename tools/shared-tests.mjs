@@ -68,7 +68,7 @@ const YES = ["yes", "no"], ON = ["on", "off"];
 export const WORDS = {
   song: "text", playing: YES, position: "place", metronome: ON, loop: "span", looping: YES, notes: "count", "note list": "notes",
   selected: "cells", tool: ["select", "pencil", "erase", "none"], "note value": "length", "can undo": YES, "can redo": YES,
-  panel: ["none", "file menu", "open", "metronome", "settings"], "audible notes": "count", exported: ["none", "midi", "wav", "pdf"], "exported note list": "notes",
+  panel: ["none", "file menu", "open", "metronome", "settings", "help"], "audible notes": "count", exported: ["none", "midi", "wav", "pdf"], "exported note list": "notes",
 };
 const OPS = { place: ["past", "before", "between"], span: ["="], count: ["="], length: ["="], text: ["="], notes: ["=", "has", "lacks"], cells: ["=", "has", "lacks"] };
 const opsOf = word => Array.isArray(WORDS[word]) ? ["="] : OPS[WORDS[word]];

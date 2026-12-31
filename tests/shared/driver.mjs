@@ -75,6 +75,7 @@ class Player {
   }
   atRest(id) { return new RegExp(`\\sid="${id}"[^>]*style="[^"]*display\\s*:\\s*none`).test(this.html) ? "none" : ""; }
   reach(name) { // what a finger could touch: a stub answers a click even when a person could not make it
+    if (this.find(name).id === "filehelp" && !this.shown(name)) this.app.el("filesheetbtn").click(); // a line of the File menu here; the iPad has it in a menu of its own, and its driver opens that one
     if (!this.shown(name)) fail(`${name} is not on screen`);
     const c = this.find(name);
     if (c.el.disabled) fail(`${name} is greyed out`);
@@ -122,7 +123,7 @@ class Player {
       case "note value": return v(`4 / S.pencilNV * S.pencilMod * ${PPQ}`);
       case "can undo": return v("S.editUndo.length > 0") ? "yes" : "no";
       case "can redo": return v("S.editRedo.length > 0") ? "yes" : "no";
-      case "panel": return [["settingssheet", "settings"], ["filesub", "open"], ["metsheet", "metronome"], ["filesheet", "file menu"]].find(([id]) => this.app.el(id).classList.contains("on"))?.[1] ?? "none";
+      case "panel": return [["settingssheet", "settings"], ["helpsheet", "help"], ["filesub", "open"], ["metsheet", "metronome"], ["filesheet", "file menu"]].find(([id]) => this.app.el(id).classList.contains("on"))?.[1] ?? "none";
       case "audible notes": return v("(S.schedEvents || []).filter(e => trackAudible(e.ti)).length");
       case "exported": return EXPORTS[this.files.at(-1)?.type] ?? "none";
       case "exported note list": return this.midNotes ?? [];
