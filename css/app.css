@@ -873,6 +873,12 @@
   #voicemenu.on { display: block; }
   #voicemenu .fitem { display: block; width: 100%; text-align: left; border: 0; background: none; border-radius: 6px; min-height: 40px; padding: 8px 10px; font-family: var(--mono); font-size: 0.8125rem; color: var(--text); cursor: pointer; white-space: pre; }
   #voicemenu .fitem:active { background: var(--panel); }
+  /* one's own SoundFont: whether it is at GitHub, and the button that puts it there (style guide: Secondary) */
+  #voicemenu .ownfont { max-width: 300px; padding: 4px 10px 10px; }
+  #voicemenu .ownfont:empty { display: none; }
+  #voicemenu .ownfontname { font-family: var(--mono); font-size: 0.8125rem; font-weight: 600; color: var(--text); margin-bottom: 4px; overflow-wrap: anywhere; }
+  #voicemenu .ownfontsays { font-size: 0.8125rem; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+  #voicemenu .ownfontput { margin-top: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--grid); border-radius: 10px; background: var(--panel2); color: var(--text); }
   #voicemenu input[type=text] { background: var(--panel); color: var(--text); border: 1px solid var(--grid); border-radius: 6px; padding: 6px 8px; min-height: 40px; box-sizing: border-box; font-family: var(--mono); font-size: 0.8125rem; }
   /* Note menu (DAW F2): the voice menu's family — a small popover at the
      finger, above the sheets, never docked (src/input/gestures.js openNoteMenu) */
