@@ -7,7 +7,8 @@ import { buildScoreModelFor } from "../render/score.js";
 import { scorePageLayout, engraveScorePages, scoreHtmlDocument, scoreAlbumLine } from "../render/score-print.js";
 import { trackShown } from "../render/roll.js";
 import { trackColor } from "../render/roll.js";
-import { writeMidi } from "../midi/write.js";
+import { writeMidi, midiCountsOut } from "../midi/write.js";
+import { originOf } from "../model/provenance.js";
 import { musicXmlDocument } from "../export/musicxml.js";
 import { asciiTab, tabTuningOf, tabCapoOf, TAB_TUNINGS, TAB_CAPO_MAX } from "../export/tab.js";
 import { deliverFiles } from "../audio/bounce.js";
@@ -157,7 +158,7 @@ export function buildExportFiles(req, {engrave = engraveScorePages} = {}) {
     }
     if (formats.midi) {
       files.push({name: base + suffix + ".mid", mime: EXPORT_MIME.midi,
-                  data: writeMidi({...S.song, tracks: S.song.tracks.filter((tr, ti) => set.has(ti))})});
+                  data: writeMidi({...midiOut(), tracks: S.song.tracks.filter((tr, ti) => set.has(ti))})});
     }
     if (formats.notes) { // the .notes.txt dump (tools/dump_notes.mjs's shape): no key stated, sharp spelling, his declared meter or "not declared"
       files.push({name: base + suffix + ".notes.txt", mime: EXPORT_MIME.notes,
@@ -166,6 +167,14 @@ export function buildExportFiles(req, {engrave = engraveScorePages} = {}) {
   }
   if (!files.length) throw new Error("nothing to export — no staff for those parts");
   return files;
+}
+
+// The open song as writeMidi takes it for another program: with the count he set
+// and its pickup in it (midiCountsOut). Not a capture, whose bars are on the
+// music's own beat and not on the file's.
+export function midiOut() {
+  const timesigs = originOf(S.songKey) === "capture" ? null : midiCountsOut(S.declaredTs, S.declaredPickup, S.song.ppq);
+  return timesigs ? {...S.song, timesigs} : S.song;
 }
 
 // ---- one zip for more than one file

@@ -723,6 +723,15 @@ overrides an import's own tempo map (that part of `s.source` was never
 verbatim to begin with); the non-source branch already read
 `s.timesigs` (pre-existing parity infrastructure, apparently built for
 something else — unused everywhere until now).
+
+**The count and the pickup of a MIDI file (#4206).** `midiCount`
+(midi/parse.js, the app's `MidiCount.read`; shared cases
+tests/fixtures/midi-pickup-cases.json) reads one short first bar as a
+pickup and takes the next count; an import keeps the pickup as his
+`pickup:` annotation (`keepMidiPickup`, import/hub.js) and declares no
+count. Out: `midiOut` (session/export-score.js) gives Download .mid and
+Export their `timesigs` from `midiCountsOut` — only a declared count, never
+a capture. What is saved or published does not go through it.
 Rebuilt 2026-09-25 (Josh: "there should be song sections"):
 `pendingSongs()` is the union of `dirtySongs()` (unsynced annotation
 stashes), drafts whose `dirty` is set (`draftDirtyState`: "edited" since

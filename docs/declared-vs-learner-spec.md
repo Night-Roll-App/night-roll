@@ -23,7 +23,7 @@ declared; keep both; an ON-DEMAND check compares them.
 
 ## Phase 1 build
 1. parseMidi collects timesigs[] (every 0x58) and keysigs[] (every 0x59) in
-   file order; timesig = FIRST 0x58 (default [4,4]); keysig = first 0x59;
+   file order; timesig = FIRST 0x58 (default [4,4]; the next one when the file opens with one short bar, its pickup: `midiCount`); keysig = first 0x59;
    reads a conductor Text meta `source:file`; returns `source` = {timesigs,
    keysigs} when opts.foreign or the marker is present, else null.
 2. Imports (localMidiOpen, midcreate batch) parse with {trust, foreign}; store
@@ -69,7 +69,8 @@ declared; keep both; an ON-DEMAND check compares them.
 - No 0x58/0x59 in the file → none written; source present with empty lists.
 - No source (capture / made here) → byte-identical to today; extend the
   writeMidi/writeSongMidi parity test with a source case.
-- Replace the P2 seed test: import writes NO ff1roll-notes-* in either mode.
+- Replace the P2 seed test: import writes NO ff1roll-notes-* in either mode
+  (since 2027-01 one: `pickup: N`, for a file that opens with a pickup; never a meter or a key).
 - check* functions: one case per state.
 - Learning: status text never contains the file's key name or meter digits;
   estimateKey spy = 0 calls after both buttons.

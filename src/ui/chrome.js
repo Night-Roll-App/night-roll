@@ -1,6 +1,7 @@
 import { undoFlush } from "../model/undo-persist.js";
 import { connected } from "../sync/publish.js";
 import { exportEverythingUI } from "../session/export-all.js";
+import { midiOut } from "../session/export-score.js";
 import { S, prof } from "../state.js";
 import { setInfo, logErr, logDebug, draw, updateSongBtn, updateSyncBtn, srAnnounce, scheduleBackupFlush } from "../hooks.js";
 import { setControl } from "./controls.js";
@@ -2595,7 +2596,7 @@ export function initChrome12() {
   document.getElementById("filedlmid").addEventListener("click", () => {
     if (!S.song) return;
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([writeMidi(S.song)], {type: "audio/midi"}));
+    a.href = URL.createObjectURL(new Blob([writeMidi(midiOut())], {type: "audio/midi"}));
     a.download = (S.songKey ? S.songKey.split("/").pop() : "song.mid");
     a.click();
     URL.revokeObjectURL(a.href);
