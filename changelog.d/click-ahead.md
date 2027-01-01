@@ -1,0 +1,2 @@
+- **The metronome clicks on the beats you see, also in game music.** For a song captured from a console Night Roll draws the bars on the beat of the music, but the click and the count-in took the file's own beat and ran away from the lines. Now each click falls on a line of the ruler and the high one on beat 1.
+- **The metronome clicks the beat you start on.** Play from exactly on a beat left that first click out, and so did a jump while the song played. A click of the place before a jump is taken back.
