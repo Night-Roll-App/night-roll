@@ -1,0 +1,1 @@
+- A song with an 8-bit and a 16-bit version sounds the same here as in the iPad app: the 8-bit version plays without reverb and tone. What was set stays in the song. A song with one version sounds as before.

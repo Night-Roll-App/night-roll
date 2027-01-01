@@ -121,7 +121,7 @@ import { renderMixer } from "../ui/mixer.js";
 import { MIX_REVSIZE_DEF, MIX_REVSIZE_MIN, MIX_REVSIZE_MAX, FX_EQ_MAX } from "../model/rollnotes.js";
 import { setHideDrumTracks } from "../ui/trackbar.js";
 import { setSongEra } from "../ui/trackbar.js";
-import { hasEras, heardEra } from "../model/eras.js";
+import { hasEras, hasNoEffects, heardEra } from "../model/eras.js";
 import { renameTrack } from "../ui/trackbar.js";
 import { songGroups, groupNamed, groupNameClean, setTracksGroup, showOnlyTracks, showAllTracks, setTracksFlag, hearOnlyTracks, setAutoGroups, autoGroupsCaveat } from "../ui/groups.js";
 import { updateTrackGains } from "../audio/engine.js";
@@ -1632,6 +1632,7 @@ export function askSetEffects(a) {
   const onTrack = TRACK.some(given);
   if (onTrack && !given("track")) throw new Error("say which track: reverb and the EQ belong to one track (reverb_size and limiter are the master's)");
   const ti = onTrack ? askFindTrackIndex(a.track) : null;
+  if (ti !== null && hasNoEffects(ti)) throw new Error((S.song.tracks[ti].name || "track " + (ti + 1)) + " is in the 8-bit version, which has no reverb and no EQ: the old console had none");
   const num = (k, lo, hi, what) => {
     const v = +String(a[k]).trim().replace(/\s*(db|s|sec|seconds)$/i, "");
     if (!(Number.isFinite(v) && v >= lo && v <= hi)) throw new Error(k + " must be " + what);
