@@ -6458,8 +6458,9 @@ test("metronome following the song still clicks while the song is STOPPED — th
        songKey = "midi/test.mid"; playCursor = 0; playing = false; ensureAudio(); ensureMetGain();
        met.follow = "song"; met.on = true; metIdx = 0; metNext = audio.currentTime + 0.01;`);
   run(`metPump();`);
-  assert.ok(val(`metIdx`) >= 1, "a click was scheduled with the song stopped");
-  assert.equal(Math.round(val(`metNext - audio.currentTime`) * 100) / 100 <= 0.62, true, "at the song's 120 bpm (0.5 s a beat)");
+  const at = val(`S.metAsked.map(c => c.when)`);
+  assert.ok(at.length >= 2, "clicks were scheduled with the song stopped");
+  assert.ok(Math.abs(at[1] - at[0] - 0.5) < 1e-6, "at the song's 120 bpm (0.5 s a beat)");
   run(`met.on = false;`);
 });
 

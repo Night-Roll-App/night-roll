@@ -1,0 +1,1 @@
+- **The metronome keeps going while the page is busy or out of sight.** A click could be left out when the page had a lot to do at that moment. Now each one sounds on time. Stop, a jump, another speed and other accents still take effect at once.

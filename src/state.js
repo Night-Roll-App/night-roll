@@ -344,10 +344,9 @@ export const S = {
   metTimer: 0,
   metNext: 0,
   metIdx: 0,
-  metLastWhen: -1,
-  metLastK: 0, // the beat that click was for
-  metSrc: null, // its source, taken back when the song stops or jumps first
-  metPlay: null, // the playT0 it belongs to (null = stopped)
+  metGap: 0, // seconds between two steady clicks; 0 = just begun
+  metAsked: [], // the clicks asked for, heard and waiting: {k, lv, when, src, cell} (audio/metronome.js metFeed)
+  metPlay: null, // what they belong to: the playT0, null = stopped, or the mode
   metTaps: [],
   cofSf: 0,
   cofRot: 0,
