@@ -27,8 +27,6 @@ export function parseMidi(buf, opts = {}) {
   i = h + 8 + hlen;
   const tracks = [];
   const tempos = []; // {tick, usq}
-  let timesig = [4, 4];
-  let timesigSeen = false; // docs/declared-vs-learner-spec.md C1: the SINGULAR timesig is the FIRST 0x58 now (was the last — a file that changes meter used to keep only its final one)
   let keysig = null; // {sf, minor}
   // The file's own labels, kept verbatim regardless of what the app's
   // annotations later say (docs/declared-vs-learner-spec.md, "declared vs
@@ -103,7 +101,6 @@ export function parseMidi(buf, opts = {}) {
           else if (mtype === 0x51) tempos.push({tick: t, usq: data[0]<<16 | data[1]<<8 | data[2]});
           else if (mtype === 0x58) {
             srcTimesigs.push({tick: t, num: data[0], den: 1 << data[1]});
-            if (!timesigSeen) { timesig = [data[0], 1 << data[1]]; timesigSeen = true; } // FIRST 0x58 wins now, not last
           }
           else if (mtype === 0x59) {
             const ks = {tick: t, sf: data[0] > 127 ? data[0] - 256 : data[0], minor: !!data[1]};
@@ -242,7 +239,35 @@ export function parseMidi(buf, opts = {}) {
     // every file with no phase-2 leftovers, not {..., metas: []} everywhere
     source = {timesigs: srcTimesigs, keysigs: srcKeysigs, ...(metas.length ? {metas} : {})};
   }
-  return {ppq, tracks, tempos, timesig, keysig, source};
+  const count = midiCount(srcTimesigs.map(x => [x.tick, x.num, x.den]), ppq);
+  return {ppq, tracks, tempos, timesig: count.timesig, keysig, source, ...(count.pickup ? {pickup: count.pickup} : {})};
+}
+// Which of a file's counts is the song's, and its pickup in ticks; changes:
+// [tick, num, den] in file order. The iPad app's MidiCount.read; the cases are
+// midi-pickup-cases.json in both repos. The SINGULAR timesig is
+// the FIRST the file names (docs/declared-vs-learner-spec.md C1), and of
+// several on one tick the first in the file. Only where the file opens with
+// exactly ONE bar that is shorter than the bars after it, that bar is a pickup
+// and the count is the next one: MIDI has no other way to write a pickup, so
+// one full 2/4 bar before 4/4 is read the same. No note moves.
+export function midiCount(changes, ppq) {
+  if (!changes.length) return {timesig: [4, 4], pickup: 0};
+  const first = {timesig: [changes[0][1], changes[0][2]], pickup: 0};
+  const all = [];
+  for (const c of [...changes].sort((a, b) => a[0] - b[0])) { // stable: file order on one tick
+    const l = all[all.length - 1];
+    if (c[1] > 0 && c[2] > 0 && !(l && (l[0] === c[0] || (l[1] === c[1] && l[2] === c[2])))) all.push(c);
+  }
+  const bar = c => c[1] * 4 * ppq / c[2];
+  if (!(ppq > 0) || all.length < 2 || all[0][0] !== 0 || Math.abs(all[1][0] - bar(all[0])) >= 1 || bar(all[0]) >= bar(all[1])) return first;
+  return {timesig: [all[1][1], all[1][2]], pickup: all[1][0]};
+}
+// The pickup of a file just read as an import keeps it: its length in quarters,
+// because the ruler is the neutral 4/4 until HE sets a count (then it is
+// rewritten in that one). 0 = none, or longer than a 4/4 bar, which has no
+// place on that ruler (the app's ParsedSong.pickupAnnotations).
+export function midiPickupBeats(parsed) {
+  return parsed.pickup > 0 && parsed.pickup <= 4 * parsed.ppq ? Math.round(parsed.pickup / parsed.ppq * 10000) / 10000 : 0;
 }
 // ------------------------------------------------ channel controllers (tr.ctl)
 // The controllers a normal MIDI player follows, owned per track as ticked

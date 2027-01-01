@@ -1,5 +1,23 @@
 import { ctlBytes, glidePreds, fileKey } from "./parse.js";
 
+// The counts a file for another program states (File → Download .mid, Export →
+// MIDI), as writeMidi's `timesigs`: the count he set or that came with a score,
+// and its pickup as a short first bar, which midiCount reads back. The app's
+// CleanMidi.counts. null = he set none, or no MIDI file can state it (4/6):
+// then the file says what it said before. No note moves, so a pickup that is no
+// count (a third of a beat) is left out. pickup: in the count's own beats.
+export function midiCountsOut(ts, pickup, ppq) {
+  const pow2 = n => n >= 1 && n <= 255 && (n & (n - 1)) === 0;
+  if (!ts || !(ppq > 0) || !(ts[0] >= 1 && ts[0] <= 255) || !pow2(ts[1])) return null;
+  const own = {num: ts[0], den: ts[1]}, beat = ppq * 4 / ts[1], bar = beat * ts[0], unit = ppq / 16;
+  const head = Math.max(0, pickup || 0) * beat % bar, tick = Math.round(head);
+  let n = Math.max(1, Math.round(head / unit)), den = 64; // in 64ths, fewer if it can
+  const len = n * unit;
+  while (n % 2 === 0 && den > 1) { n /= 2; den /= 2; }
+  if (!(tick > 0) || bar - head < 1 || len >= bar || Math.abs(len - tick) >= 1 || n > 255) return [{tick: 0, ...own}];
+  return [{tick: 0, num: n, den}, {tick, ...own}];
+}
+
 export function writeMidi(s) { // format-1 SMF: meta track (tempo + meter + key) + one track per voice.
   // ONE writer, in two forms (open-items.md "FORMATS AUDIT" #1-2): this hand
   // port and tools/nsf/midi-write.mjs's writeSongMidi (the pipeline's own

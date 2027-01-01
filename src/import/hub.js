@@ -32,7 +32,7 @@ import { impRunning, impBatchDone, impInboxResults, impInboxItemsOf } from "./ca
 import { cloudImported, cloudHolding } from "../player/cloud.js";
 import { chipModules } from "../audio/chip.js";
 import { importSf2File } from "./capture.js";
-import { parseMidi } from "../midi/parse.js";
+import { parseMidi, midiPickupBeats } from "../midi/parse.js";
 import { nativeFs } from "../platform/folder.js";
 import { stop } from "../audio/transport.js";
 import { closeFileMenus } from "../ui/chrome.js";
@@ -54,7 +54,7 @@ import { pushUndo } from "../model/edits.js";
 import { audioDirText } from "../model/rollnotes.js";
 import { setAnchorBQImpl as setAnchorBQ } from "../ui/note-editor.js";
 import { resolveNote } from "../model/rollnotes.js";
-import { deriveNoteTypes } from "../model/rollnotes.js";
+import { deriveNoteTypes, pickupDirText } from "../model/rollnotes.js";
 import { finalizeNotesImpl as finalizeNotes } from "../session/song.js";
 import { saveLocalNotes } from "../model/edits.js";
 import { saveDraft } from "../model/versions.js";
@@ -1734,7 +1734,14 @@ export async function importAudioFiles(items, opts = {}) { // items: {name, byte
 // (docs/declared-vs-learner-spec.md C5, superseding that ruling): the file's
 // own labels now live apart, in source (see parseMidi/checkKeyVsFile/
 // checkMeterVsFile), never written as his answer just because Normal mode is
-// on. An import writes NO ff1roll-notes-* in either mode.
+// on. An import writes one annotation in either mode, and only for a file that
+// opens with a pickup: `pickup: N`, where the music's bar 1 begins (#4206; the
+// app does the same). Its count is not declared: he finds the meter.
+function keepMidiPickup(key, parsed) {
+  const P = midiPickupBeats(parsed);
+  if (!P || catalogHas(key) || songLS.getItem("ff1roll-notes-" + key) !== null) return; // what is annotated already is his, and stays as it is
+  songLS.setItem("ff1roll-notes-" + key, JSON.stringify([{b1: 1, q1: 1, b2: null, q2: null, text: pickupDirText(P)}]));
+}
 export function localMidiOpen(parsed, name) {
   // a local MIDI becomes a device-local draft (Josh's report 2026-08-15:
   // switching songs used to lose it with no way back) — reopen from
@@ -1769,6 +1776,7 @@ export function localMidiKeep(parsed, name) {
       if (nt.lg) o.lg = 1; // glide link (CC84): plays on from the note before it
       return o;
     })}))});
+  keepMidiPickup(key, parsed);
   return key;
 }
 export function fsubItem(label, onTap, dim, icon) { // icon: an ICON table name — label is always a hardcoded string, never user text, so innerHTML is safe here
@@ -2041,6 +2049,7 @@ export function initHub1() {
           if (nt.lg) o.lg = 1; // glide link (CC84): plays on from the note before it
           return o;
         })}))});
+      keepMidiPickup(key, parsed);
     }
     const count = S.pendingMidis.length;
     S.pendingMidis = null;

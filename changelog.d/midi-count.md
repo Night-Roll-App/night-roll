@@ -1,0 +1,2 @@
+- A MIDI file with a pickup opens with its pickup: bar 1 begins where the music's does, and the short first bar is no longer taken for the whole song's count. As with every MIDI file, the ruler stays 4/4 until you set the count. Songs you have already stay as they are; import the file again to get its pickup.
+- Download .mid and Export, MIDI: a song with a count you set (or one that came with a score) takes that count and its pickup along, so another program shows the same bars. Without a count, and for music captured from a console, the file is what it was.
