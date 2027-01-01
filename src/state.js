@@ -345,6 +345,9 @@ export const S = {
   metNext: 0,
   metIdx: 0,
   metLastWhen: -1,
+  metLastK: 0, // the beat that click was for
+  metSrc: null, // its source, taken back when the song stops or jumps first
+  metPlay: null, // the playT0 it belongs to (null = stopped)
   metTaps: [],
   cofSf: 0,
   cofRot: 0,
