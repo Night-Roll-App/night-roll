@@ -396,9 +396,9 @@ export function publishImportWords(songs, notes, games) {
 export async function publishImportAsk(slug, keys, label, statusFn) {
   const waiting = () => keys.filter(k => importDraftKeys().includes(k)), n = waiting().length;
   if (n && publishDest() === "github" && !publishRunning(slug)) {
-    const c = cfg();
+    const c = cfg(), from = document.activeElement;
     if (!await appConfirm("Publish " + n + " song" + (n === 1 ? "" : "s") + " from " + label + "?", publishImportWords(c.songsRepo, c.analysisRepo, c.nsfRepo),
-      "Publish", "Cancel", {plain: true, cancelFirst: true, focusCancel: true})) return null;
+      "Publish", "Cancel", {plain: true, cancelFirst: true, focusCancel: true})) { if (from && typeof from.focus === "function") from.focus(); return null; } // Cancel: back on the button
   }
   return publishJobStart(slug, waiting(), statusFn);
 }

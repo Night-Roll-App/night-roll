@@ -1166,7 +1166,7 @@ export function editorFollowing() {
   return !!(w && w.dock !== "bottom" && S.wm[w.dock] && S.wm[w.dock].ids.length > 1);
 }
 export function editorFieldsKey(withType) {
-  return JSON.stringify([withType ? editorType() : "", ED_FIELD_IDS.map(id => document.getElementById(id).value), editorSongKind(), editorTopic(), chordSel, document.getElementById("nno5").classList.contains("active")]);
+  return JSON.stringify([withType ? editorType() : "", ED_FIELD_IDS.map(id => String(document.getElementById(id).value).trim()), editorSongKind(), editorTopic(), chordSel, document.getElementById("nno5").classList.contains("active")]);
 }
 export function editorSpanKey() { return ED_SPAN_IDS.map(id => document.getElementById(id).value).join(","); }
 export function editorMark() { S.edFollow.base = editorFieldsKey(S.edFollow.mode === "editing"); S.edFollow.baseSpan = editorSpanKey(); }
@@ -1195,7 +1195,7 @@ export function editorShortLabel(n) { // "G7 · bar 13–14": a band's own text,
 export function editorDraftLabel() { // what the strip names: the draft as the fields hold it now
   const t = editorType(), v = id => document.getElementById(id).value.trim();
   const what = t === "chord" ? v("nchordsym") || "chord" : t === "section" ? v("nsectlabel") || "section"
-    : t === "note" ? "note \u201c" + v("ntext").slice(0, 24) + "\u201d" : (NTYPE_CHIPS.find(c => c[0] === t) || [t, t])[1];
+    : t === "note" ? "note \u201c" + (v("ntext").length > 24 ? v("ntext").slice(0, 23).trimEnd() + "…" : v("ntext")) + "\u201d" : (NTYPE_CHIPS.find(c => c[0] === t) || [t, t])[1];
   const b1 = +document.getElementById("nb1").value || 1, b2 = +document.getElementById("nb2").value;
   const through = b2 ? (getBeatPair("nq2", "ns2") === 1 ? b2 - 1 : b2) : b1;
   return what + (through > b1 ? " (bars " + b1 + " through " + through : " (bar " + b1) + ")";

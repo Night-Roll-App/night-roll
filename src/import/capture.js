@@ -2528,8 +2528,8 @@ export function initCapture1() {
   });
   document.getElementById("impcommit").addEventListener("click", async e => {
     const btn = e.currentTarget;
-    const slug = S.nsfSess && S.nsfSess.slug;
-    const job = await publishImportAsk(slug || null, slug ? importDraftKeys().filter(k => k.split("/")[2] === slug) : importDraftKeys(), slug ? titleCaseSlug(slug) : "your import", impStatus);
+    const slug = S.nsfSess && S.nsfSess.slug || slugify(document.getElementById("impslug").value) || "import"; // this window's game alone, also before its first capture
+    const job = await publishImportAsk(slug, importDraftKeys().filter(k => k.split("/")[2] === slug), titleCaseSlug(slug), impStatus);
     if (!job) return;
     btn.disabled = true;
     const off = jobsOnChange(() => { if (job.state === "running") return; off(); btn.disabled = false; });

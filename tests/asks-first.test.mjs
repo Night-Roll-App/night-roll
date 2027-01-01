@@ -71,6 +71,13 @@ test("Publish import: the words fit the places chosen; songs kept in a folder, a
     assert.doesNotMatch(readFileSync(new URL("../src/" + f, import.meta.url), "utf8"), /publishJobStart\(/, f + ": captures are published through publishImportAsk");
 });
 
+test("Publish import: the import window offers only its own game's songs, also before its first capture", async () => {
+  const a = await importApp();
+  await a.run(`nsfSess = {tracks: []}; document.getElementById("impslug").value = "Cave"; document.getElementById("impcommit").dispatchEvent({type: "click", currentTarget: document.getElementById("impcommit")})`);
+  await settle();
+  assert.deepEqual([a.asked.length, a.writes.length], [0, 0], "Moon Harbor waits, but this window holds Cave");
+});
+
 // ---- the floating annotation window
 async function noteApp() {
   const a = await createApp(), run = c => a.run(c), val = c => JSON.parse(run(`JSON.stringify(${c})`));
@@ -93,6 +100,8 @@ test("floating annotation window: its X with typed words asks; Discard drops the
   assert.equal(a.strip(), "Unsaved note “the tune starts here” (bar 1). Save or Discard to close");
   assert.equal(a.run(`document.getElementById("ntext").value`), "the tune starts here");
   a.type("the tune starts here, softly");
+  a.x(); assert.match(a.strip(), /“the tune starts here, s…”/, "a long one is cut, and says so");
+  a.type("the tune starts here, very softly");
   assert.equal(a.strip(), null, "writing on: no longer closing");
   a.x(); a.press("nunsaveddiscard");
   assert.equal(a.on(), false);
@@ -116,6 +125,7 @@ test("floating annotation window: with nothing typed it closes at once, a picked
   const a = await noteApp();
   a.open(); a.x(); assert.equal(a.on(), false);
   a.open(); a.run(`pickEditorType("section")`); a.x(); assert.equal(a.on(), false);
+  a.open(); a.type("   "); a.x(); assert.equal(a.on(), false, "spaces are no words");
   a.open(); a.type("typed"); a.type(""); a.x(); assert.equal(a.on(), false, "typed and taken out again");
   a.open(); a.type("kept"); a.press("nsave"); assert.equal(a.on(), false);
   a.run(`openEditor(rollnotes[0])`); a.x(); assert.equal(a.on(), false, "an old one, only read");
