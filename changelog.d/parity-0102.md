@@ -1,0 +1,1 @@
+- (no change you can see) The list of what the web and the iPad version share (parity/) is the same in both again: "through bar" in Drum pattern and Write part, and the rows the iPad added for Publish and annotations (#4116).
