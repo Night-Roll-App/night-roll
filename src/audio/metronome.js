@@ -88,13 +88,46 @@ export function metFollowBeatTicks(g = metGrid()) {
 }
 export function metFollowNum() { return met.follow === "trial" || !S.song ? met.num : metGrid().ts[0]; }
 const MET_LATE = 0.015; // a line this many seconds back still sounds, at once: Play from exactly on a beat begins with its click (#4190)
-// Play, a jump or Stop: the click still on its way belongs to the place before
+// Clicks are asked for this far ahead, so a page that is busy (or hidden: its timers come once a second) loses none (#4197, the native
+// app's ClickFeed). Every pump works the beats out again: one that moved or sounds otherwise now is taken back and asked for anew.
+const MET_AHEAD = 1.2, MET_NEAR = 0.03, MET_SAME = 0.005, MET_MOST = 24; // nearer than MET_NEAR a click counts as sounded
+function metBack(list) {
+  for (const c of list) {
+    clearTimeout(c.cell);
+    if (c.src) try { c.src.stop(); } catch (err) { /* it has ended */ }
+  }
+}
+// Play, a jump, Stop or another mode: what waits belongs to the place before, and a beat right here sounds
 function metPlace(at) {
   if (S.metPlay === at) return;
   S.metPlay = at;
-  if (S.metSrc && S.metLastWhen > S.audio.currentTime) try { S.metSrc.stop(); } catch (err) { /* it has ended */ }
-  S.metSrc = null; S.metLastWhen = -1;
+  metBack(S.metAsked.filter(c => c.when > S.audio.currentTime));
+  S.metAsked = [];
+  S.metNext = S.audio.currentTime + 0.05; S.metIdx = 0; S.metGap = 0;
 }
+// beats: [{k, delta: seconds from now, apart: half the way to its next turn, lv: 2 1 0 or null (silent), cell: the panel's cell or null}]
+function metFeed(beats) {
+  const now = S.audio.currentTime, heard = S.metAsked.filter(c => c.when <= now + MET_NEAR);
+  let waiting = S.metAsked.filter(c => c.when > now + MET_NEAR), last = -1;
+  const next = [];
+  for (const b of beats) {
+    const when = now + Math.max(0.005, b.delta);
+    if (last >= 0 && when - last < MET_NEAR) continue;
+    if (heard.some(c => Math.abs(when - c.when) < (c.k === b.k ? Math.max(MET_NEAR, b.apart) : MET_NEAR))) continue; // it has sounded
+    const same = waiting.find(c => c.k === b.k && c.lv === b.lv && Math.abs(c.when - when) <= MET_SAME);
+    if (same) { waiting = waiting.filter(c => c !== same); next.push(same); last = same.when; continue; }
+    if (b.delta > MET_AHEAD) continue;
+    const c = {k: b.k, lv: b.lv, when, src: b.lv === null ? null : metClick(when, b.lv), cell: 0};
+    if (b.cell !== null) c.cell = setTimeout(() => {
+      if (!met.on) return;
+      document.querySelectorAll("#metbeats .metbeat").forEach((el, j) => el.classList.toggle("now", j === b.cell));
+    }, (when - now) * 1000);
+    next.push(c); last = when;
+  }
+  metBack(waiting);
+  S.metAsked = heard.slice(-4).concat(next).sort((x, y) => x.when - y.when);
+}
+const metLevel = i => { const lv = met.accents[i] !== undefined ? met.accents[i] : 1; return lv > 0 ? lv : null; };
 export function metPumpFollow() {
   metMirrorSong(); // the ruler may count otherwise now (the mode, a custom grid): the cells show its bars
   metPlace(S.playing ? S.playT0 : null);
@@ -110,29 +143,28 @@ export function metPumpFollow() {
   const T = grid.origin; // the beat grid's phase and the downbeat accent follow bar 1 (#1192)
   const line = sec => Math.ceil((secToTick(S.song, sec) - T) / tb - 1e-6); // the first beat at or after song second sec
   const at = k => tickToSec(S.song, T + k * tb);
-  const cur = S.loopSeg && seamSpanNow(S.loopSeg, S.audio.currentTime, S.playT0); // a seam: the span sounding now; else the loop body
+  const round = S.loopSeg ? S.loopSeg.spans || [S.loopSeg] : [];
+  let cur = S.loopSeg && seamSpanNow(S.loopSeg, S.audio.currentTime, S.playT0); // a seam: the span sounding now; else the loop body
+  if (cur && !(cur.end > cur.start)) cur = null;
+  const loop = cur && round.length === 1 ? cur.end - cur.start : Infinity; // a loop of one beat comes back to the same line
   let k = line(Math.max(0, now - MET_LATE, cur && now >= cur.start ? cur.start : 0)); // a beat before the loop is not in it
-  let delta = at(k) - now, apart = at(k + 1) - at(k);
-  if (cur && cur.end > cur.start && at(k) >= cur.end - 1e-4) {
-    // next beat lies past the jump point: chase it into the next pass
-    const nxt = S.loopSeg.spans ? S.loopSeg.spans[(S.loopSeg.spans.indexOf(cur) + 1) % S.loopSeg.spans.length] : cur;
-    k = line(nxt.start);
-    delta = (cur.end - now) + (at(k) - nxt.start);
+  let start = now, gone = lead, turns = 0;
+  const beats = [];
+  while (beats.length < MET_MOST) {
+    if (cur && at(k) >= cur.end - 1e-4) { // past the jump point: chase it into the next pass
+      gone += cur.end - start;
+      if (gone > MET_AHEAD + 0.1 || ++turns > 200) break;
+      cur = round[(round.indexOf(cur) + 1) % round.length];
+      start = cur.start; k = line(start);
+      continue;
+    }
+    const delta = gone + at(k) - start;
+    if (delta > MET_AHEAD + 0.1) break;
+    const cell = metAccentIdx(k, num);
+    beats.push({k, delta, apart: Math.min(at(k + 1) - at(k), loop) / 2, lv: metLevel(cell), cell});
+    k++;
   }
-  if (cur && cur.end > cur.start) apart = Math.min(apart, cur.end - cur.start); // a loop of one beat comes back to the same line
-  delta += lead;
-  if (delta > 0.16) return;
-  const when = S.audio.currentTime + Math.max(0.005, delta);
-  if (S.metLastWhen >= 0 && Math.abs(when - S.metLastWhen) < (k === S.metLastK ? Math.max(0.03, apart / 2) : 0.03)) return; // this beat is scheduled
-  S.metLastWhen = when; S.metLastK = k;
-  const idx = metAccentIdx(k, num);
-  const lv = met.accents[idx] !== undefined ? met.accents[idx] : 1;
-  S.metSrc = lv > 0 ? metClick(when, lv) : null;
-  setTimeout(() => {
-    if (!met.on) return;
-    document.querySelectorAll("#metbeats .metbeat").forEach((el, j) =>
-      el.classList.toggle("now", j === idx));
-  }, Math.max(0, (when - S.audio.currentTime) * 1000));
+  metFeed(beats);
 }
 // beat k's accent cell; shift accents is trial's own control (hidden in follow, so a
 // nudge left from trial must not move follow's downbeat — the native app ignores it too)
@@ -142,24 +174,24 @@ export function metAccentIdx(k, num) {
 }
 export function metPump() {
   if (met.follow !== "free") { metPumpFollow(); return; }
+  metPlace("free " + met.sub);
   metPumpSteady(60 / met.bpm, met.num, met.sub); // seconds per counted (denominator) beat
 }
-function metPumpSteady(spb, num, sub) { // a steady click from S.metNext on
-  if (S.metNext < S.audio.currentTime - 0.2) { S.metNext = S.audio.currentTime + 0.05; S.metIdx = 0; } // the song just stopped under a following click: restart, never burst the backlog
-  while (S.metNext < S.audio.currentTime + 0.12) {
-    const i = S.metIdx % num;
-    const lv = met.accents[i];
-    if (lv > 0) metClick(S.metNext, lv);
-    for (let s = 1; s < sub; s++) metClick(S.metNext + spb * s / sub, 0); // sub-clicks, quiet
-    const delay = Math.max(0, (S.metNext - S.audio.currentTime) * 1000);
-    setTimeout(() => {
-      if (!met.on) return;
-      document.querySelectorAll("#metbeats .metbeat").forEach((el, k) =>
-        el.classList.toggle("now", k === i));
-    }, delay);
-    S.metIdx++;
-    S.metNext += spb;
+// a steady click: S.metNext = when beat S.metIdx (counted in sub-clicks) comes, the first one that has not sounded
+function metPumpSteady(spb, num, sub) {
+  const gap = spb / sub, now = S.audio.currentTime;
+  if (S.metGap && S.metNext < now - MET_LATE) { // whole beats on, so a wait of the page moves nothing
+    const n = Math.ceil((now - MET_LATE - S.metNext) / S.metGap);
+    S.metNext += n * S.metGap; S.metIdx += n;
   }
+  if (S.metGap && gap !== S.metGap && S.metIdx > 0) S.metNext = Math.max(S.metNext - S.metGap + gap, now + MET_NEAR); // another tempo counts from the beat just heard
+  S.metGap = gap;
+  const beats = [];
+  for (let n = 0; n < MET_MOST && S.metNext + n * gap - now <= MET_AHEAD + 0.1; n++) {
+    const k = S.metIdx + n, cell = k % sub ? null : k / sub % num;
+    beats.push({k, delta: S.metNext + n * gap - now, apart: gap / 2, lv: cell === null ? 0 : metLevel(cell), cell}); // sub-clicks, quiet
+  }
+  metFeed(beats);
 }
 export function ensureMetGain() {
   if (!S.metGain || S.metGain.context !== S.audio) {
@@ -172,6 +204,7 @@ export function metHalt() {
   met.on = false;
   if (!S.playing && !document.hidden) audioSessionType("ambient");
   clearInterval(S.metTimer);
+  if (S.audio) metPlace("off"); // what waits is taken back
   document.getElementById("metgo").textContent = "▶ Start";
   document.getElementById("metbtn").classList.remove("active");
   document.querySelectorAll("#metbeats .metbeat").forEach(el => el.classList.remove("now"));
@@ -193,7 +226,6 @@ export function applyMetMode() {
     met.accents = metDefaultAccents();
     metBuildCells();
   }
-  S.metLastWhen = -1;
   metSave();
 }
 // Follow mode: the meter boxes and beat cells show THIS song's meter (they were set once at
@@ -220,8 +252,7 @@ export async function metStart() {
   await resumeAudio();
   ensureMetGain();
   met.on = true;
-  S.metIdx = 0;
-  S.metNext = S.audio.currentTime + 0.08;
+  metPlace("off");
   S.metTimer = setInterval(metPump, 30);
   metPump();
   document.getElementById("metgo").textContent = "■ Stop";
