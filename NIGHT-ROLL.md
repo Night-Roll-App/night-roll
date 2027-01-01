@@ -6297,7 +6297,10 @@ panel is only hidden by ✕, `nsfSess` lives on); Open shows the panel
 while `nsfSess.slug` matches, ↻ re-runs the items not `done` in the same
 session and otherwise says to Import the same files again. **publish** —
 `publishJobStart(slug, keys, statusFn)` wraps `commitImports` (its
-status line is the job's `note`), one per folder at a time; Open opens
+status line is the job's `note`), one per folder at a time; every button
+reaches it through `publishImportAsk`, the one question before songs and game
+files go to GitHub (`publishImportWords`, the iPad's words; none when songs are
+saved in a folder; Retry does not ask again); Open opens
 the publish dialog (below); ↻ re-publishes the drafts still there
 (`impCommitLive` is gone). **publishall** — `publishAllJobStart(statusFn)`
 wraps the Publish sheet's "Publish all": one item per `pendingSongs()`
@@ -9394,7 +9397,9 @@ mode" block in src/ui/note-editor.js; state on `S.edFollow`.
   `editorLoad` marked. A dirty New draft follows a move to other empty bars;
   any other move parks the target in `S.edFollow.pending` behind the
   `#nunsaved` strip (Save · Discard). ✕ asks the same way through
-  `S.wmCloseGuards.noteeditor` (wmCloseWindow honours it). **A field a later
+  `S.wmCloseGuards.noteeditor` (wmCloseWindow honours it). Floating, `editorFill`
+  marks the fields and ✕, Cancel, Esc and a tap beside it (`editorHolds`) ask
+  with the same strip; typing on takes the strip away. **A field a later
   build adds to the window belongs in `ED_FIELD_IDS`** or edits to it won't
   count as unsaved.
 - **Save/Delete** (`editorSaveRun`/`editorDeleteRun` around the old bodies,

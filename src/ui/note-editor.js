@@ -726,6 +726,11 @@ export function editorFill(note, presetType, opts) {
     ? "Synced note — edits and deletes become permanent when you Sync." : "";
   applyEditorType();
   S.edPre = note ? edReadPairs() : null;
+  if (!editorDocked()) { // floating: what the fields held at first, so closing knows whether something was typed (docked: editorLoad marks)
+    S.edFollow.pending = null;
+    S.edFollow.mode = S.rollnotesReadOnly ? "readonly" : note ? "editing" : "new";
+    editorMark();
+  }
   return type;
 }
 export function updateEditButtons() { // disabled = "this can't do anything right now"
@@ -1146,7 +1151,7 @@ export function editorDeleteRun(body) {
 }
 // ---- docked follow mode (docs/plans/2026-10-07-docked-annotation-window.md).
 // Docked, the window follows the ruler selection and band taps; floating, it
-// stays the pop-up it always was. State lives on S.edFollow: mode is idle |
+// stays the pop-up it always was, but asks before typed words go (editorFill marks them). State lives on S.edFollow: mode is idle |
 // new | editing | several | readonly; base/baseSpan are the fields as loaded
 // (unsaved = they differ); sig is the selection last acted on; pending is the
 // selection held behind the "Unsaved … Save · Discard" strip.
@@ -1161,7 +1166,7 @@ export function editorFollowing() {
   return !!(w && w.dock !== "bottom" && S.wm[w.dock] && S.wm[w.dock].ids.length > 1);
 }
 export function editorFieldsKey(withType) {
-  return JSON.stringify([withType ? editorType() : "", ED_FIELD_IDS.map(id => document.getElementById(id).value), editorSongKind(), editorTopic(), chordSel, document.getElementById("nno5").classList.contains("active")]);
+  return JSON.stringify([withType ? editorType() : "", ED_FIELD_IDS.map(id => String(document.getElementById(id).value).trim()), editorSongKind(), editorTopic(), chordSel, document.getElementById("nno5").classList.contains("active")]);
 }
 export function editorSpanKey() { return ED_SPAN_IDS.map(id => document.getElementById(id).value).join(","); }
 export function editorMark() { S.edFollow.base = editorFieldsKey(S.edFollow.mode === "editing"); S.edFollow.baseSpan = editorSpanKey(); }
@@ -1190,10 +1195,10 @@ export function editorShortLabel(n) { // "G7 · bar 13–14": a band's own text,
 export function editorDraftLabel() { // what the strip names: the draft as the fields hold it now
   const t = editorType(), v = id => document.getElementById(id).value.trim();
   const what = t === "chord" ? v("nchordsym") || "chord" : t === "section" ? v("nsectlabel") || "section"
-    : t === "note" ? "note \u201c" + v("ntext").slice(0, 24) + "\u201d" : (NTYPE_CHIPS.find(c => c[0] === t) || [t, t])[1];
+    : t === "note" ? "note \u201c" + (v("ntext").length > 24 ? v("ntext").slice(0, 23).trimEnd() + "…" : v("ntext")) + "\u201d" : (NTYPE_CHIPS.find(c => c[0] === t) || [t, t])[1];
   const b1 = +document.getElementById("nb1").value || 1, b2 = +document.getElementById("nb2").value;
   const through = b2 ? (getBeatPair("nq2", "ns2") === 1 ? b2 - 1 : b2) : b1;
-  return what + " (bar " + b1 + (through > b1 ? "–" + through : "") + ")";
+  return what + (through > b1 ? " (bars " + b1 + " through " + through : " (bar " + b1) + ")";
 }
 // R1–R4: what the selection asks for. useLasso: the lasso is what moved.
 export function editorSelTarget(useLasso) {
@@ -1256,6 +1261,7 @@ export function editorStripFlash() { // a tap held behind the strip must visibly
   el.classList.remove("flash");
   void el.offsetWidth;
   el.classList.add("flash");
+  if (!editorDocked() && typeof el.scrollIntoView === "function") el.scrollIntoView({block: "center"}); // a phone's sheet may be scrolled past it
 }
 export function editorSetSpan(a, b) { // from/end rows from ticks, to the 16th
   const [ab, aq] = edBQ(a);
@@ -1317,8 +1323,11 @@ export function editorRender() {
   const box = document.getElementById("nfollow"), save = document.getElementById("nsave"), del = document.getElementById("ndelete");
   editor.classList.toggle("edidle", docked && (f.mode === "idle" || f.mode === "several"));
   editor.classList.toggle("edro", docked && f.mode === "readonly");
-  if (!docked) { box.style.display = "none"; save.disabled = false; del.disabled = false; return; }
-  box.style.display = "";
+  document.getElementById("nunsaved").style.display = f.pending ? "" : "none";
+  if (f.pending) document.getElementById("nunsavedtxt").textContent = "Unsaved " + editorDraftLabel() + (f.pending.kind === "close" ? ". Save or Discard to close" : ". Save or Discard, then tap again");
+  box.style.display = docked || f.pending ? "" : "none";
+  for (const id of ["nfollowmsg", "nseveral"]) document.getElementById(id).style.display = docked ? "" : "none";
+  if (!docked) { save.disabled = false; del.disabled = false; return; } // floating: the strip alone
   save.disabled = !(f.mode === "new" || f.mode === "editing");
   del.disabled = f.mode === "readonly";
   const kinds = f.list.length && f.list.every(n => n.chord) ? "chords" : f.list.length && f.list.every(n => n.section) ? "sections" : "annotations";
@@ -1345,8 +1354,6 @@ export function editorRender() {
       list.appendChild(b);
     }
   }
-  document.getElementById("nunsaved").style.display = f.pending ? "" : "none";
-  if (f.pending) document.getElementById("nunsavedtxt").textContent = "Unsaved " + editorDraftLabel() + (f.pending.kind === "close" ? ". Save or Discard to close" : ". Save or Discard, then tap again");
 }
 // The chord(s) "＋ Another chord here" would stack over, or null when the
 // button has no place: (1) editing a chord whose span IS the ruler selection
@@ -1382,8 +1389,8 @@ export function editorDockedOpen(t) { // R18: + Note, a list row, a flag — int
   f.sig = editorSelSig();
   editorLoad(t);
 }
-export function editorCloseGuard() { // S.wmCloseGuards.noteeditor: ✕ with unsaved changes asks first, inline (R8)
-  if (!editorDocked() || !editorDirty()) return true;
+export function editorCloseGuard() { // S.wmCloseGuards.noteeditor: closing with unsaved changes asks first, inline (R8); floating: ✕, Cancel, Esc and a tap beside it
+  if (!editorDirty()) return true;
   S.edFollow.pending = {kind: "close"};
   editorRender();
   editorStripFlash();
@@ -1449,6 +1456,10 @@ export function editorDockChanged() { // wmLayoutAll's tail: docking or floating
     f.sig = editorSelSig();
     f.mode = !editor.classList.contains("on") ? "idle" : S.editingNote ? (S.rollnotesReadOnly ? "readonly" : "editing") : "new";
     if (S.editingNote) { f.ident = noteIdentity(S.editingNote); f.noteSpan = S.editingNote.start + ":" + S.editingNote.end; }
+    if (f.mode === "idle") editorMark(); // an open one keeps its marks: words typed while it floated are still unsaved
+  } else if (editor.classList.contains("on") && (f.mode === "idle" || f.mode === "several")) { // floating has no Idle: blank fields are a new entry
+    f.mode = "new";
+    f.list = []; f.listSpan = null;
     editorMark();
   }
   editorRender();
@@ -1656,7 +1667,8 @@ export function initNoteEditor4() {
     // overwrite. + Note adds; editing an existing one is a tap in ☰ Notes.
     openEditor(null);
   });
-  document.getElementById("ncancel").addEventListener("click", () => { micStop(true); if (editorDocked()) editorClear(); else editor.classList.remove("on"); });
+  document.getElementById("ncancel").addEventListener("click", () => { micStop(true); if (editorDocked()) editorClear(); else if (editorCloseGuard()) editor.classList.remove("on"); });
+  editor.addEventListener("input", () => { const f = S.edFollow; if (f.pending && f.pending.kind === "close") { f.pending = null; editorRender(); } }); // he goes on writing: no longer closing
   document.getElementById("nunsavedsave").addEventListener("click", () => document.getElementById("nsave").dispatchEvent(new Event("click")));
   document.getElementById("nunsaveddiscard").addEventListener("click", editorStripDiscard);
   editor.addEventListener("keydown", e => { // docked, Esc never closes the window: in a field it drops the keyboard (R8)

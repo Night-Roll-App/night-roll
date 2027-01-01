@@ -90,7 +90,7 @@ import { publishLabel } from "../ui/sheets.js";
 import { publishDest } from "../ui/sheets.js";
 import { jobsFind } from "../model/jobs.js";
 import { titleCaseSlug } from "../model/catalog.js";
-import { publishJobStart } from "../sync/publish.js";
+import { publishImportAsk } from "../sync/publish.js";
 import { openPubJobSheet } from "../ui/sheets.js";
 import { jobsOnChange, yieldTask } from "../model/jobs.js";
 import { idbDraftDelete } from "../platform/storage.js";
@@ -1864,16 +1864,16 @@ export function fsubImportAlbum(slug) {
   all.className = "fitem";
   all.style.color = "var(--gold)";
   all.dataset.impcommit = slug;
-  all.textContent = publishLabel("folder (" + keys.length + " track" + (keys.length === 1 ? "" : "s") + ")");
+  all.textContent = publishLabel("folder (" + keys.length + " track" + (keys.length === 1 ? "" : "s") + ")", true);
   all.disabled = !publishDest();
   { const live = jobsFind("publish", slug, true); if (live) { all.disabled = true; all.textContent = "⏳ " + (live.note || "publishing…"); } } // reopened mid-run: the job carries the line
-  all.addEventListener("click", () => {
+  all.addEventListener("click", async () => {
     const status = s => { // the button if the menu shows it, and the footer strip always
       const b = filesub.querySelector('[data-impcommit="' + slug + '"]');
       if (b) b.textContent = s;
       setInfo("⇪ " + titleCaseSlug(slug) + ": " + s);
     };
-    const job = publishJobStart(slug, keys, status);
+    const job = await publishImportAsk(slug, keys, titleCaseSlug(slug), status);
     if (!job) return;
     all.disabled = true;
     closeFileMenus(); // Josh's ask (3a): starting a folder publish from File → Open opens the dialog, not a bare status line
@@ -1904,8 +1904,8 @@ export function fsubImportAlbum(slug) {
     up.textContent = "⇪";
     up.setAttribute("aria-label", "Publish this track");
     up.disabled = !publishDest();
-    up.addEventListener("click", () => {
-      const job = publishJobStart(slug, [key], s => fileStatus(s));
+    up.addEventListener("click", async () => {
+      const job = await publishImportAsk(slug, [key], songTitleOf(key), s => fileStatus(s));
       if (!job) return;
       up.disabled = true;
       const off = jobsOnChange(() => { if (job.state === "running") return; off(); importDraftKeys().some(k => k.split("/")[2] === slug) ? fsubImportAlbum(slug) : fsubAlbums(); });

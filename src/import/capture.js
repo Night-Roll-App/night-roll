@@ -65,7 +65,7 @@ import { initCatalog } from "../model/catalog.js";
 import { updateSyncBtnImpl as updateSyncBtn } from "../ui/chrome.js";
 import { JOB_KINDS } from "../model/jobs.js";
 import { jobsOnChange } from "../model/jobs.js";
-import { publishJobStart } from "../sync/publish.js";
+import { publishImportAsk } from "../sync/publish.js";
 import { fileStatus } from "../ui/chrome.js";
 import { ctlCopy } from "../midi/parse.js";
 import { PLAYER } from "../edition.js";
@@ -604,7 +604,7 @@ export async function openChipImport(kind, bytes, name, m3uList, files, playlist
   const libNames = set ? [...new Set(set.flatMap(f => f.parsed.libs || []))] : [];
   const missingLibs = libNames.filter(n => !(S.nsfSess.libs && M.libLookup && M.libLookup(S.nsfSess.libs, n)));
   const pace = kind === "gbs" ? (nsf.timerMode ? " · " + sysWord("gb.long") + ", timer " + Math.round(nsf.playRateHz) + " Hz" : " · " + sysWord("gb.long")) : kind === "spc" ? " · " + sysWord("snes.full") + " (synth voices; no console audio yet)" : kind === "vgm" ? " · " + sysWord("genesis.long") + " (synth voices; no console audio yet)" : kind === "psf" ? " · " + sysWord("ps1.long") + " (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "psf2" ? " · " + sysWord("ps2.long") + " (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : kind === "usf" ? " · " + sysWord("n64.long") + " (synth voices; no console audio yet)" + (missingLibs.length ? " — ⚠ pick the library file too: " + missingLibs.join(", ") : "") : "";
-  { const b = document.getElementById("impcommit"); b.textContent = publishLabel("kept tracks"); b.disabled = !publishDest(); }
+  { const b = document.getElementById("impcommit"); b.textContent = publishLabel("kept tracks", true); b.disabled = !publishDest(); }
   impStatus((fileSet && fileSet.length > 1 ? fileSet.reduce((a, f) => a + f.parsed.songs, 0) + " tracks in " + fileSet.length + " files" : nsf.songs + " tracks") + pace + (PLAYER ? "" : " — Capture all, audition, then publish the keepers."));
   return true;
 }
@@ -2526,17 +2526,17 @@ export function initCapture1() {
     if (document.visibilityState === "visible" && impRunning()) { S.impWakeLock = null; impWake(true); }
     if (document.visibilityState === "hidden") impCheckpoint(); // going to the background: iOS may end the app there
   });
-  document.getElementById("impcommit").addEventListener("click", e => {
+  document.getElementById("impcommit").addEventListener("click", async e => {
     const btn = e.currentTarget;
-    const slug = S.nsfSess && S.nsfSess.slug;
-    const job = publishJobStart(slug || null, slug ? importDraftKeys().filter(k => k.split("/")[2] === slug) : importDraftKeys(), impStatus);
+    const slug = S.nsfSess && S.nsfSess.slug || slugify(document.getElementById("impslug").value) || "import"; // this window's game alone, also before its first capture
+    const job = await publishImportAsk(slug, importDraftKeys().filter(k => k.split("/")[2] === slug), titleCaseSlug(slug), impStatus);
     if (!job) return;
     btn.disabled = true;
     const off = jobsOnChange(() => { if (job.state === "running") return; off(); btn.disabled = false; });
   });
-   document.getElementById("fileimpcommit").addEventListener("click", e => {
+   document.getElementById("fileimpcommit").addEventListener("click", async e => {
     const btn = e.currentTarget;
-    const job = publishJobStart(null, importDraftKeys(), fileStatus);
+    const job = await publishImportAsk(null, importDraftKeys(), "your import", fileStatus);
     if (!job) return;
     btn.disabled = true;
     const off = jobsOnChange(() => {
@@ -2545,7 +2545,7 @@ export function initCapture1() {
       btn.disabled = false;
       const n = importDraftKeys().length;
       btn.style.display = n ? "" : "none";
-      btn.textContent = publishLabel("import (" + n + ")");
+      btn.textContent = publishLabel("import (" + n + ")", true);
     });
   });
 }

@@ -1,0 +1,2 @@
+- The floating Annotation window asks before typed words are lost: ✕, Cancel, Esc or a tap beside it shows "Save or Discard", as the docked window does. With nothing typed it closes at once.
+- Publish import asks first, from the File menu, the import window, a folder or a single track: it says where the songs go and that the game files they come from go to GitHub, too. Nothing is sent before your yes.
