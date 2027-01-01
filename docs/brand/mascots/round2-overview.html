@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mascots, round 2</title>
+<style>
+  :root { color-scheme: dark; --bg:#0D1120; --panel:#161C30; --grid:#242C48; --text:#C7D0E8; --dim:#929CC2; --gold:#E4C36A; --mono: ui-monospace,"SF Mono",Menlo,Consolas,monospace; }
+  * { box-sizing: border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 var(--mono); -webkit-text-size-adjust:100%; overflow-x:hidden; }
+  main { max-width:1240px; margin:0 auto; padding:28px 16px 56px; }
+  h1 { margin:0 0 6px; color:var(--gold); font-size:clamp(22px,5vw,32px); }
+  h2 { margin:32px 0 12px; color:var(--gold); font-size:18px; }
+  p.lede { margin:0 0 24px; color:var(--dim); max-width:70ch; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--grid); border-radius:10px; padding:12px; display:grid; gap:10px; }
+  .lab { font-weight:700; color:var(--gold); font-size:18px; } .lab span { color:var(--text); font-weight:400; font-size:14px; margin-left:8px; }
+  .row { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
+  img { image-rendering:pixelated; display:block; background:var(--bg); }
+  .big { width:100%; max-width:256px; aspect-ratio:1; border-radius:22.5%; }
+  .small { width:60px; height:60px; border-radius:13.5px; image-rendering:auto; }
+  .card p { margin:0; font-size:13px; color:#AEB8D4; }
+  .strip { display:flex; flex-wrap:wrap; gap:18px; background:#000; border:1px solid var(--grid); border-radius:10px; padding:18px; }
+  .strip figure { margin:0; display:grid; justify-items:center; gap:4px; font-size:12px; color:var(--dim); }
+  .full img { width:100%; max-width:1024px; margin:0 0 6px; border-radius:22.5%; }
+  .card.was { background:var(--bg); } .card.was .lab { color:var(--dim); }
+</style>
+<main>
+  <h1>Mascots, round 2</h1>
+  <p class="lede">Variants of the three round-1 picks (Josh #2065). Each row starts with the round-1 drawing for comparison; pick by id (D2a, S1c, G4b…). Each app's own page shows them at 60 px and 1024 px; the family rules are in <a href="new-apps.md" style="color:#7D95F0">new-apps.md</a>.</p>
+  <h2><a href="drums/round2/icons.html" style="color:inherit">Drums: D2, the octopus</a></h2>
+  <div class="grid">
+    <div class="card was"><div class="lab">D2<span>Octopus drummer</span></div><div class="row"><a href="drums/D2-1024.png"><img class="big" src="drums/D2-1024.png" alt="D2: a pink octopus over a red snare: two arms raise the sticks, the rest curl round the drum; eight arms, never short of a hand"></a><img class="small" src="drums/D2-1024.png" alt=""></div><p>a pink octopus over a red snare: two arms raise the sticks, the rest curl round the drum; eight arms, never short of a hand</p></div>
+    <div class="card"><div class="lab">D2a<span>Grump at the snare</span></div><div class="row"><a href="drums/round2/D2a-1024.png"><img class="big" src="drums/round2/D2a-1024.png" alt="D2a: a coral octopus scowling over a red snare: two sticks raised, two striking the head, four arms curled underneath"></a><img class="small" src="drums/round2/D2a-1024.png" alt=""></div><p>a coral octopus scowling over a red snare: two sticks raised, two striking the head, four arms curled underneath</p></div>
+    <div class="card"><div class="lab">D2b<span>The diva</span></div><div class="row"><a href="drums/round2/D2b-1024.png"><img class="big" src="drums/round2/D2b-1024.png" alt="D2b: a teal octopus in a tilted top hat, lids half shut in scorn, one stick flourished high over a bass drum with a gold star"></a><img class="small" src="drums/round2/D2b-1024.png" alt=""></div><p>a teal octopus in a tilted top hat, lids half shut in scorn, one stick flourished high over a bass drum with a gold star</p></div>
+    <div class="card"><div class="lab">D2c<span>Solo fury</span></div><div class="row"><a href="drums/round2/D2c-1024.png"><img class="big" src="drums/round2/D2c-1024.png" alt="D2c: an orange octopus mid-solo, teeth gritted and sweating, crash cymbals either side ringing with sparks, sticks everywhere"></a><img class="small" src="drums/round2/D2c-1024.png" alt=""></div><p>an orange octopus mid-solo, teeth gritted and sweating, crash cymbals either side ringing with sparks, sticks everywhere</p></div>
+    <div class="card"><div class="lab">D2d<span>The maestro</span></div><div class="row"><a href="drums/round2/D2d-1024.png"><img class="big" src="drums/round2/D2d-1024.png" alt="D2d: a navy octopus with a gold monocle and red bow tie, glaring over a copper kettle drum, one stick raised like a baton"></a><img class="small" src="drums/round2/D2d-1024.png" alt=""></div><p>a navy octopus with a gold monocle and red bow tie, glaring over a copper kettle drum, one stick raised like a baton</p></div>
+  </div>
+  <h2><a href="sprite-editor/round2/icons.html" style="color:inherit">Sprite editor: S1, the chameleon</a></h2>
+  <div class="grid">
+    <div class="card was"><div class="lab">S1<span>Chameleon</span></div><div class="row"><a href="sprite-editor/S1-1024.png"><img class="big" src="sprite-editor/S1-1024.png" alt="S1: a chameleon whose body is a patchwork of palette squares, its tongue out to place one gold pixel"></a><img class="small" src="sprite-editor/S1-1024.png" alt=""></div><p>a chameleon whose body is a patchwork of palette squares, its tongue out to place one gold pixel</p></div>
+    <div class="card"><div class="lab">S1a<span>Mid-change</span></div><div class="row"><a href="sprite-editor/round2/S1a-1024.png"><img class="big" src="sprite-editor/round2/S1a-1024.png" alt="S1a: a chameleon caught changing colour: bands of pink, orange, gold and green sweep from tail to head; its tongue reaches up for a gold pixel"></a><img class="small" src="sprite-editor/round2/S1a-1024.png" alt=""></div><p>a chameleon caught changing colour: bands of pink, orange, gold and green sweep from tail to head; its tongue reaches up for a gold pixel</p></div>
+    <div class="card"><div class="lab">S1b<span>The painter</span></div><div class="row"><a href="sprite-editor/round2/S1b-1024.png"><img class="big" src="sprite-editor/round2/S1b-1024.png" alt="S1b: a chameleon holding a pixel brush in its curled tail; the half of it the brush has painted is a grid of colour pixels"></a><img class="small" src="sprite-editor/round2/S1b-1024.png" alt=""></div><p>a chameleon holding a pixel brush in its curled tail; the half of it the brush has painted is a grid of colour pixels</p></div>
+    <div class="card"><div class="lab">S1c<span>On the palette</span></div><div class="row"><a href="sprite-editor/round2/S1c-1024.png"><img class="big" src="sprite-editor/round2/S1c-1024.png" alt="S1c: a chameleon standing on an artist's palette, turning the colour of the paints under it: sky at the tail, gold at the middle, pink at the head"></a><img class="small" src="sprite-editor/round2/S1c-1024.png" alt=""></div><p>a chameleon standing on an artist's palette, turning the colour of the paints under it: sky at the tail, gold at the middle, pink at the head</p></div>
+    <div class="card"><div class="lab">S1d<span>Half-drawn</span></div><div class="row"><a href="sprite-editor/round2/S1d-1024.png"><img class="big" src="sprite-editor/round2/S1d-1024.png" alt="S1d: a chameleon still being drawn: its head end finished in green, its tail end loose colour pixels on the grid; its tongue holds the pixel cursor"></a><img class="small" src="sprite-editor/round2/S1d-1024.png" alt=""></div><p>a chameleon still being drawn: its head end finished in green, its tail end loose colour pixels on the grid; its tongue holds the pixel cursor</p></div>
+  </div>
+  <h2><a href="game-maker/round2/icons.html" style="color:inherit">Retro game maker: G4, the beaver</a></h2>
+  <div class="grid">
+    <div class="card was"><div class="lab">G4<span>Beaver</span></div><div class="row"><a href="game-maker/G4-1024.png"><img class="big" src="game-maker/G4-1024.png" alt="G4: a beaver in a gold hard hat holding a star block, next to the level it is stacking: red, blue and mint bricks"></a><img class="small" src="game-maker/G4-1024.png" alt=""></div><p>a beaver in a gold hard hat holding a star block, next to the level it is stacking: red, blue and mint bricks</p></div>
+    <div class="card"><div class="lab">G4a<span>Builder at play</span></div><div class="row"><a href="game-maker/round2/G4a-1024.png"><img class="big" src="game-maker/round2/G4a-1024.png" alt="G4a: the beaver holding a game pad, tongue-in-cheek focus; beside him the level he is building: red, sky and mint bricks under a gold star block"></a><img class="small" src="game-maker/round2/G4a-1024.png" alt=""></div><p>the beaver holding a game pad, tongue-in-cheek focus; beside him the level he is building: red, sky and mint bricks under a gold star block</p></div>
+    <div class="card"><div class="lab">G4b<span>On the ground row</span></div><div class="row"><a href="game-maker/round2/G4b-1024.png"><img class="big" src="game-maker/round2/G4b-1024.png" alt="G4b: the beaver sitting on the brick floor of a platform level, game pad in his paws, a gold coin and a floating block above"></a><img class="small" src="game-maker/round2/G4b-1024.png" alt=""></div><p>the beaver sitting on the brick floor of a platform level, game pad in his paws, a gold coin and a floating block above</p></div>
+    <div class="card"><div class="lab">G4c<span>Hard hat and flag</span></div><div class="row"><a href="game-maker/round2/G4c-1024.png"><img class="big" src="game-maker/round2/G4c-1024.png" alt="G4c: the beaver in round 1's gold hard hat, holding the game pad, next to the level's goal flag planted on a brick"></a><img class="small" src="game-maker/round2/G4c-1024.png" alt=""></div><p>the beaver in round 1's gold hard hat, holding the game pad, next to the level's goal flag planted on a brick</p></div>
+    <div class="card"><div class="lab">G4d<span>At the TV</span></div><div class="row"><a href="game-maker/round2/G4d-1024.png"><img class="big" src="game-maker/round2/G4d-1024.png" alt="G4d: the beaver with his game pad, beside a little TV that shows the level he is making, standing on a brick"></a><img class="small" src="game-maker/round2/G4d-1024.png" alt=""></div><p>the beaver with his game pad, beside a little TV that shows the level he is making, standing on a brick</p></div>
+  </div>
+</main>

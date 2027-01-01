@@ -1,0 +1,1 @@
+- Mascots round 2: four variants each of the picked drums octopus (D2a-d), sprite editor chameleon (S1a-d) and game maker beaver with a game pad (G4a-d): `docs/brand/mascots/round2-overview.png`. Art only; no app changes.
