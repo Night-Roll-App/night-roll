@@ -5933,6 +5933,8 @@ Web only; the native app is not checked.
   taps level into the ONE shared convolver (the CC91 bus, `fxIn` gain
   1/synth level), so a track's send and a file's CC91 share one room. No
   node is built for a track at its defaults. Send gain is √rev.
+  In a song with two versions the 8-bit tracks are wired as if nothing were set (`hasNoEffects`, model/eras.js, the
+  app's `SongPlan.hasNoEffects`): tr.rev/tr.eq and the directive keep what is set, `set_effects` refuses there.
 - **Reverb size** rebuilds the impulse at `revsize` seconds (throttled
   150 ms while dragging); the return is scaled by (1.8/size)^0.5 because
   Chromium normalises a convolver's impulse, so rooms 0.6 s and 3.6 s land

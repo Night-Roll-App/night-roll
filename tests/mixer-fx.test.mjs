@@ -250,6 +250,37 @@ test("graph: nothing built at defaults; EQ sits between the fader and the panner
   } finally { teardown(); }
 });
 
+test("nr#139 a song in two versions: the 8-bit tracks play without reverb and EQ, what is set stays in the song; with one version they play as set", () => {
+  const dir = (name, rest) => ({b1: 1, q1: 1, b2: null, q2: null, text: `track: ${name} ${rest}`});
+  const open = (lead, bass) => { installSong(OWN, {notes: [dir("lead", lead), dir("bass", bass)]}); spyAudio(); run(`trackGain(0); trackGain(1)`); };
+  const sent = (i) => val(`((S.trackGains[${i}]._fx || {}).send || {gain: {value: 0}}).gain.value`);
+  const eq = (i) => val(`((S.trackGains[${i}]._fx || {}).eq || []).map(f => f.gain.value)`);
+  const low = "rev=0.49 eq=3,0,-2 era=8-bit first=1", full = val(`fxSendGain(0.49)`);
+  try {
+    for (const bass of ["era=16-bit", "era=16-bit rev=0.25"]) {
+      open(low, bass);
+      assert.equal(sent(0), 0, bass); assert.deepEqual(eq(0), [], "no node is built");
+      assert.equal(sent(1), bass.includes("rev") ? val(`fxSendGain(0.25)`) : 0, "the 16-bit tracks keep theirs");
+      assert.equal(val(`bounceTailSec()`) > 1, bass.includes("rev"), "no tail for a room nobody plays into");
+      assert.deepEqual(val(`[S.song.tracks[0].rev, S.song.tracks[0].eq]`), [0.49, [3, 0, -2]], "the song keeps what is set");
+      assert.throws(() => run(`askSetEffects({track: "lead", reverb: 0.3})`), /old console had none/);
+      run(`S.song.tracks[0].vol = 0.5; saveTrackDirs([0])`);
+      assert.match(dirText("lead"), /rev=0\.49 eq=3,0,-2 /, "also through a save");
+      run(`setSongEra("16-bit"); setSongEra("8-bit")`); assert.equal(sent(0), 0, "the switch changes nothing in it");
+      spyOff(); teardown();
+    }
+    for (const bass of ["voice=square", "era=8-bit first=1"]) { // one version, named 8-bit
+      open(low, bass); assert.equal(sent(0), full, bass); assert.deepEqual(eq(0), [3, 0, -2], bass); assert.ok(val(`bounceTailSec()`) > 1);
+      spyOff(); teardown();
+    }
+    open(low, "era=16-bit"); assert.equal(sent(0), 0);
+    run(`S.rollnotes = S.rollnotes.map(n => n.trackdir && n.trackdir.name === "bass" ? resolveNote({b1: 1, q1: 1, b2: null, q2: null, text: "track: bass era=8-bit first=1", trackdir: {name: "bass", era: "8-bit", first: true}}) : n); finalizeNotes(); updateTrackGains()`);
+    assert.equal(sent(0), full, "one version again: heard at once"); assert.deepEqual(eq(0), [3, 0, -2]);
+    run(`S.rollnotes = S.rollnotes.map(n => n.trackdir && n.trackdir.name === "bass" ? resolveNote({b1: 1, q1: 1, b2: null, q2: null, text: "track: bass era=16-bit", trackdir: {name: "bass", era: "16-bit"}}) : n); finalizeNotes(); updateTrackGains()`);
+    assert.equal(sent(0), 0, "a second version: the send falls to 0"); assert.deepEqual(eq(0), [0, 0, 0]);
+  } finally { spyOff(); teardown(); }
+});
+
 test("reverb size reaches a bus made after fxSync (R1): reverbIn builds at the song's size", () => {
   installSong(OWN, {notes: [{b1: 1, q1: 1, b2: null, q2: null, text: "mix: revsize=0.5"}]});
   try {

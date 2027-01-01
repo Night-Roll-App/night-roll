@@ -1,4 +1,5 @@
 import { S } from "../state.js";
+import { hasNoEffects } from "../model/eras.js";
 import { rulesFor } from "../model/provenance.js";
 import { MIX_REVSIZE_DEF } from "../model/rollnotes.js";
 import { reverbIn } from "./engine.js";
@@ -59,8 +60,9 @@ export function fxIn() {
 export function fxTrackWire(ti) {
   const tg = S.trackGains[ti], tr = S.song && S.song.tracks[ti];
   if (!tg || !tr || !S.audio || !tg._level) return;
+  const dry = hasNoEffects(ti), eqOn = !dry && eqWanted(tr), rev = dry ? 0 : tr.rev; // the 8-bit version beside a 16-bit one plays without
   let fx = tg._fx;
-  if (eqWanted(tr) && !(fx && fx.eq) && S.audio.createBiquadFilter) {
+  if (eqOn && !(fx && fx.eq) && S.audio.createBiquadFilter) {
     const next = S.audio.createStereoPanner && S.trackPanners[ti] ? S.trackPanners[ti] : tg._level; // where the fader feeds today
     const eq = FX_EQ_BANDS.map(b => {
       const f = S.audio.createBiquadFilter();
@@ -74,7 +76,7 @@ export function fxTrackWire(ti) {
     tg.connect(eq[0]);
     fx = tg._fx = Object.assign(fx || {}, {eq});
   }
-  if (tr.rev > 0 && !(fx && fx.send)) {
+  if (rev > 0 && !(fx && fx.send)) {
     const inp = fxIn();
     if (inp) {
       const s = S.audio.createGain();
@@ -85,8 +87,8 @@ export function fxTrackWire(ti) {
     }
   }
   if (!fx) return;
-  if (fx.eq) fx.eq.forEach((f, i) => setP(f.gain, eqWanted(tr) ? tr.eq[i] : 0)); // a band back at 0 stays wired (no rewiring mid-play)
-  if (fx.send) setP(fx.send.gain, fxSendGain(tr.rev));
+  if (fx.eq) fx.eq.forEach((f, i) => setP(f.gain, eqOn ? tr.eq[i] : 0)); // a band back at 0 stays wired (no rewiring mid-play)
+  if (fx.send) setP(fx.send.gain, fxSendGain(rev));
 }
 // the master's limiter stage: built the first time the switch is on, then switched in and out of the path
 export function fxMasterWire() {
@@ -146,6 +148,6 @@ export function fxSync(throttled) {
 }
 // Download audio's tail: 1 s as always, or the room's length when a track sends to it (else the tail is cut)
 export function bounceTailSec() {
-  const send = !!(S.song && S.song.tracks.some(tr => tr.rev > 0));
+  const send = !!(S.song && S.song.tracks.some((tr, ti) => tr.rev > 0 && !hasNoEffects(ti)));
   return send ? Math.max(1, fxRevsize() + 0.3) : 1;
 }

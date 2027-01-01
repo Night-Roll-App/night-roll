@@ -88,7 +88,7 @@ Start from the song "tune".
 2. Tap  Header: Edit menu.
 3. Tap  Edit menu: Drum pattern.
 4. Type "2" in  Drum pattern sheet: from, to, squares > from bar.
-5. Type "3" in  Drum pattern sheet: from, to, squares > to bar.
+5. Type "3" in  Drum pattern sheet: from, to, squares > through bar.
 6. Tap  drumsheet: Fill (dpfill).
    - Then  note list  has  2.1 C2 1/16, 2.1 F#2 1/16, 2.2 D2 1/16, 2.3 C2 1/16, 2.4 D2 1/16.
    - Then  note list  does not have  1.1 C2 1/16, 4.1 C2 1/16.
@@ -425,7 +425,7 @@ Start from the song "tune".
 
 1. Tap  Header: Edit menu.
 2. Tap  Edit menu: Write part.
-3. Type "2" in  Write part: to bar, who writes, takes > to bar.
+3. Type "2" in  Write part: through bar, who writes, takes > through bar.
    - Then  partsheet: ✎ Write (pwwrite) > button  is on screen.
    - Then  can undo  is  no.
    - Then  note list  is  what the song file says.

@@ -38,6 +38,13 @@ test("the link says the version; without it, the one the song started as", async
   assert.equal(app2.run(`S.linkEra`), null, "another song: the link's word is over");
 });
 
+test("a song that started as 8-bit opens with it, also when its 16-bit tracks stand first in the file; the selected track is one of its own", async () => {
+  const app = await open({extra: `{ const t = S.song.tracks; S.song.tracks = [...t.slice(2), ...t.slice(0, 2)]; S.selTrack = 0; }`});
+  app.run(`renderTrackbar()`);
+  assert.deepEqual(j(app.run(`S.song.tracks.map((_, ti) => trackEra(ti))`)), ["16-bit", "16-bit", "16-bit", "8-bit", "8-bit"]);
+  assert.equal(app.run(`heardEra()`), "8-bit"); assert.deepEqual(heard(app), ["lead", "low"]); assert.equal(app.run(`S.selTrack`), 3);
+});
+
 test("the switch: one version sounds and shows, a solo stays inside it, and the address follows", async () => {
   const app = await open();
   assert.equal(app.run(`document.getElementById("eraswitch").style.display`), "");

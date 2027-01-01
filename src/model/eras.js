@@ -26,6 +26,9 @@ export function trackEra(ti) {
   const e = erasSaid();
   return e.low && !e.high ? ERA_LOW : ERA_HIGH;
 }
+// an old console had no reverb and no tone control: beside a 16-bit version the 8-bit tracks play without. What is set stays
+// in the song, and a song with one version plays it, whatever that one is called (the app's SongPlan.hasNoEffects)
+export function hasNoEffects(ti) { return hasEras() && trackEra(ti) === ERA_LOW; }
 export function startedEra() { return S.song && S.song.tracks.some(tr => tr.era === ERA_LOW && tr.eraFirst) ? ERA_LOW : ERA_HIGH; }
 // the version that is on, or null in a song that has one: the switch, else the link that opened this song, else the one the song started as
 export function heardEra() {
