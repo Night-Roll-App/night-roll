@@ -40,6 +40,7 @@ const FILES = [
   "score-read", // the page reads as a musician writes it: triplets, beams, bar lines, staff names (to-do #2939)
   "score-drums", // a drum hit is written up to the next one in its beat (to-do #3152)
   "score-clefs", // a part has the clef its player reads (to-do #3179)
+  "metronome", // the click on the ruler's beats, and the beat Play begins on (to-do #4197)
   "asks-first", // typed words in the floating annotation window, and captures on their way to GitHub (to-dos #3779, #4092)
   "tap-hold", // a tap, a hold and the ▾ of every control with a menu; one gear (to-do #2639)
   "parity-check", // the web version and the iPad app against the one list of what is on screen (parity/list.json, to-do #2638)

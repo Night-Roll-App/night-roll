@@ -25,12 +25,11 @@ import { sfWaitForSong } from "./voices.js";
 import { gameWaitForSong } from "./voices.js";
 import { met } from "./metronome.js";
 import { ensureMetGain } from "./metronome.js";
-import { beatsPerBarDisp } from "../model/grid.js";
 import { secToTick } from "../midi/parse.js";
 import { glidePreds } from "../midi/parse.js";
 import { beatTicks } from "../model/grid.js";
-import { metClick } from "./metronome.js";
-import { pickupBeats, pickupTicks } from "../model/grid.js";
+import { metClick, metCountIn } from "./metronome.js";
+import { pickupTicks } from "../model/grid.js";
 import { recOpenEnded } from "../model/song.js";
 import { applyLevels } from "./levels.js";
 import { levelsTick } from "./levels.js";
@@ -324,19 +323,9 @@ async function playInner(fromSec, opts, gen) {
   const seamOn = !!seamSeg;
   if (met.countIn && !opts.noCountIn && !seamOn && (fromSec < 1e-6 || S.recording) && S.song && S.songEndTick > 0) { // album tracks never count in
     ensureMetGain();
-    const beats = beatsPerBarDisp();
-    const t0 = secToTick(S.song, fromSec);
-    const beatSec = tickToSec(S.song, t0 + beatTicks()) - tickToSec(S.song, t0); // the tempo where it starts
-    // with a pickup (#1192, Q3/R10): one full bar of clicks, then a click on every
-    // whole beat of bar 0 that precedes the pickup, so the pickup lands on its own
-    // count ("1 2 3 4 · 1 2 3" then the pickup on 4); playT0 moves by the exact
-    // beats + (beats − P), clicks fall on whole counted beats only
-    const P = fromSec < 1e-6 ? pickupBeats() : 0, gap = P ? beats - P : 0, gapClicks = Math.floor(gap + 1e-9);
-    S.playT0 += (beats + gap) * beatSec;
-    for (let b = 0; b < beats; b++)
-      metClick(S.playT0 - (beats + gap - b) * beatSec, b === 0 ? 2 : 1);
-    for (let b = 0; b < gapClicks; b++)
-      metClick(S.playT0 - (gap - b) * beatSec, b === 0 ? 2 : 1);
+    const c = metCountIn(fromSec), t0 = S.playT0;
+    S.playT0 += c.lead;
+    c.clicks.forEach((s, b) => metClick(t0 + s, b % c.beats === 0 ? 2 : 1));
   }
   S.loopPass = 0;
   S.loopSeg = currentLoop();
