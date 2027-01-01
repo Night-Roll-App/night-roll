@@ -71,13 +71,13 @@ import { pendingChats } from "../ui/chrome.js";
 import { pendingAll } from "../ui/chrome.js";
 import { draftKeys } from "../model/versions.js";
 import { syncable } from "../ui/chrome.js";
-import { pubCheck } from "../ui/sheets.js";
+import { pubCheck, publishDest } from "../ui/sheets.js";
 import { pubCompareDraft } from "../ui/sheets.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { JOB_KINDS } from "../model/jobs.js";
 import { openPubJobSheet } from "../ui/sheets.js";
 import { pubJobOneMotion } from "../ui/sheets.js";
-import { setInfoImpl as setInfo } from "../ui/chrome.js";
+import { setInfoImpl as setInfo, appConfirmImpl as appConfirm } from "../ui/chrome.js";
 import { ctlCopy } from "../midi/parse.js";
 import { countUsage } from "../platform/usage.js";
 import { songLS } from "../platform/songstore.js";
@@ -362,11 +362,13 @@ export function manifestPlace(albums, dropPath, addPath) { // remove one path, a
 // A publish of captures is a job too: one per folder at a time, its note is
 // commitImports' status line, ↻ re-runs it for the drafts still there
 // (commitImports deletes drafts only after success, so a retry is safe).
+const publishRunning = slug => jobsFind("publish", slug, true) || (slug ? null : jobsFind("publish", null, true));
+// Every button that publishes captures goes through publishImportAsk; only Retry, whose run had its yes, starts the job itself.
 export function publishJobStart(slug, keys, statusFn) {
   countUsage("publish");
   keys = keys || importDraftKeys();
   if (!keys.length) { statusFn && statusFn("No captures to publish."); return null; }
-  const live = jobsFind("publish", slug, true) || (slug ? null : jobsFind("publish", null, true));
+  const live = publishRunning(slug);
   if (live) { statusFn && statusFn("a publish is running: " + live.title + " — tap ⏳"); return null; }
   const title = slug ? titleCaseSlug(slug) : keys.length + " tracks";
   return jobStart("publish", title, [{label: keys.length + " track" + (keys.length === 1 ? "" : "s")}], async api => {
@@ -376,6 +378,29 @@ export function publishJobStart(slug, keys, statusFn) {
     api.update(0, {st: left.length ? "failed" : "done", msg: left.length ? left.length + " not published" : ""});
     if (left.length) throw new Error(left.length + " of " + keys.length + " not published");
   }, {slug, keys});
+}
+// The question before captures go to GitHub: the buttons name only the songs, and the game's own files go up with them.
+// Words as on the iPad (CapturePublishAsk.words); `notes` is the annotations' own place, where that is another one.
+export function publishImportWords(songs, notes, games) {
+  const place = songs || "your place", may = " Put there only what you may share.";
+  const split = !!notes && notes !== songs, places = [...new Set([place, ...(split ? [notes] : []), ...(games ? [games] : [])])];
+  const all = split ? "The songs and the list of albums go to " + place + " at GitHub, their annotations to " + notes
+    : "The songs, their annotations and the list of albums go to " + place + " at GitHub";
+  const seen = places.length === 1 ? "Anybody who knows the name of that place, or follows it in Night Roll, can use them."
+    : "Anybody who knows the names of these " + (places.length === 2 ? "two" : "three") + " places, or follows them in Night Roll, can use what is there.";
+  if (!games) return all + ". " + seen + " The game files they come from stay on this device: no place is chosen for them." + may;
+  if (games === songs && !split) return all + ", and so do the game files they come from. " + seen + may;
+  return all + ". The game files they come from go to " + games + ". " + seen + may;
+}
+// -> the job, or null (Cancel, or nothing to do). Songs saved in a folder go nowhere: no question there.
+export async function publishImportAsk(slug, keys, label, statusFn) {
+  const waiting = () => keys.filter(k => importDraftKeys().includes(k)), n = waiting().length;
+  if (n && publishDest() === "github" && !publishRunning(slug)) {
+    const c = cfg();
+    if (!await appConfirm("Publish " + n + " song" + (n === 1 ? "" : "s") + " from " + label + "?", publishImportWords(c.songsRepo, c.analysisRepo, c.nsfRepo),
+      "Publish", "Cancel", {plain: true, cancelFirst: true, focusCancel: true})) return null;
+  }
+  return publishJobStart(slug, waiting(), statusFn);
 }
 export async function renameRepoTitle(key, title, h) { return renameRepoTitles({[key]: title}, h); }
 export async function renameRepoTitles(titles, h) { // {key: title} for songs of ONE album: album.json songs overrides + manifest entries, one write each

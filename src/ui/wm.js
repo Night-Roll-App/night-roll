@@ -447,6 +447,7 @@ export function wmLayoutTabs(side, targetCell, ids, activeId) {
   else { strip.innerHTML = ""; kids.forEach(k => strip.appendChild(k)); }
   strip.classList.toggle("on", kids.length > 1);
 }
+export const editorHolds = ov => ov.id === "noteeditor" && !!S.wmCloseGuards.noteeditor && S.wmCloseGuards.noteeditor() === false; // Esc and a tap beside it ask as its ✕ does
 // ✕ on a window: a member of a side TAB GROUP leaves the group (like closing an
 // IntelliJ/VS Code tab) so the strip never shows a tab that opens nothing;
 // a lone docked window just closes and keeps its dock for next time.
@@ -994,7 +995,7 @@ export function initWm2() {
     // Not the Retro Player's "…" list: on a phone it sits over the Library's rows, and gone on pointerdown it let the
     // lift's click land on the row under the finger (seen on the iPhone simulator, review S4) — it closes on the
     // backdrop's click instead (player.js initPlayer1)
-    if (ov.id !== "playermenu") ov.addEventListener("pointerdown", e => { if (e.target === ov) ov.classList.remove("on"); });
+    if (ov.id !== "playermenu") ov.addEventListener("pointerdown", e => { if (e.target === ov && !editorHolds(ov)) ov.classList.remove("on"); });
     const sh = ov.querySelector(".sheet");
     if (!sh || sh.querySelector(".sheetx")) continue;
     const x = document.createElement("button");
@@ -1008,8 +1009,8 @@ export function initWm2() {
     if (e.key !== "Escape") return;
     const open = [...document.querySelectorAll(".overlay.on")].filter(o => !MODAL_KEEP.has(o.id) && !(o.id === "noteeditor" && o.classList.contains("docked"))); // a docked annotation window stays (plan R8): it is a panel, not a pop-up
     if (!open.length) return;
-    open[open.length - 1].classList.remove("on"); // topmost only, so Esc unstacks
     e.preventDefault();
+    if (!editorHolds(open[open.length - 1])) open[open.length - 1].classList.remove("on"); // topmost only, so Esc unstacks
   });
   }
 }

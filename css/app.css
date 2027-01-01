@@ -1112,6 +1112,7 @@
   #nfollow #nunsaved { gap: 8px; align-items: center; flex-wrap: wrap; border-left: 4px solid #e66767; padding: 6px 8px;
     background: rgba(230, 103, 103, 0.16); border-radius: 4px; }
   #nfollow #nunsavedtxt { color: #f0a0a0; font-weight: 600; }
+  #nfollow #nunsaveddiscard { background: #C23B48; border-color: #C23B48; color: #fff; } /* style guide: Destructive, as on the iPad */
   /* Roman numeral picker folds away under its summary (Josh #268: "taking up tons of room") */
   #nromanbox, #ntopicrow { margin: 4px 0; }
   #nromanbox > summary, #ntopicrow > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 6px; list-style: none; }

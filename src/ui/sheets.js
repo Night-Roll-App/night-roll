@@ -312,9 +312,10 @@ export function publishDest() { // where Publish would send things: "github" | "
   if (folderActive()) return "folder";
   return localStorage.getItem("ff1roll-ghtoken") ? "github" : null;
 }
-export function publishLabel(what) { // the button says where it goes; with nowhere to go it says what to do (never "Commit")
+export function publishLabel(what, asks) { // asks: a question comes first ("…")
+  // the button says where it goes; with nowhere to go it says what to do (never "Commit")
   const d = publishDest();
-  return d === "github" ? "⇪ Publish " + what : d === "folder" ? "Save " + what + " to " + (fsRoot.mode === "native" ? "Files" : "folder") : "Connect GitHub to publish";
+  return d === "github" ? "⇪ Publish " + what + (asks ? "…" : "") : d === "folder" ? "Save " + what + " to " + (fsRoot.mode === "native" ? "Files" : "folder") : "Connect GitHub to publish";
 }
 // ---- Versions… sheet (File menu, replaces the old Revert to last save… /
 // Revert to repo copy… / Restore unsaved copy…): the published copy (when

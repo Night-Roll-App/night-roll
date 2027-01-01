@@ -2418,7 +2418,7 @@ export function initChrome11() {
     const impN = importDraftKeys().length;
     const impBtn = document.getElementById("fileimpcommit");
     impBtn.style.display = impN ? "" : "none";
-    impBtn.textContent = publishLabel("import (" + impN + ")");
+    impBtn.textContent = publishLabel("import (" + impN + ")", true);
     impBtn.disabled = !publishDest();
     { // the rename item names its victim: Rename "Overworld"…
       const t = S.currentPath ? songTitleOf(S.currentPath) : "";
@@ -2437,7 +2437,7 @@ export function initChrome11() {
   });
   document.addEventListener("pointerdown", e => { // tap-away closes, like a real menu
     if (!filesheet.classList.contains("on") && !filesub.classList.contains("on")) return;
-    if (filesheet.contains(e.target) || filesub.contains(e.target) || e.target.closest("#filesheetbtn") || e.target.closest("#pcoverview")) return; // a game's full-screen cover opened from Open… sits over the menu
+    if (filesheet.contains(e.target) || filesub.contains(e.target) || e.target.closest("#filesheetbtn") || e.target.closest("#pcoverview, #confirmsheet")) return; // a game's full-screen cover opened from Open… sits over the menu, and so does the menu's own question
     closeFileMenus();
   }, {capture: true});
   document.getElementById("fmdest").addEventListener("change", () => {
