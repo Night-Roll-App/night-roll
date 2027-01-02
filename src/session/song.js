@@ -65,8 +65,8 @@ import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { legacyChopRepairSafe, readPublishedMid, auditSameMusic, auditIsPublishedView } from "./save-audit.js";
 import { seamRereadSoon } from "../import/capture.js";
-import { cfg } from "../platform/storage.js";
-import { mergeLocalAdditions, markFileIds } from "../model/rollnotes.js";
+import { cfg, CONSOLE_OF } from "../platform/storage.js";
+import { mergeLocalAdditions, markFileIds, captureLoopsOne } from "../model/rollnotes.js";
 import { lastSyncPrefer } from "../model/rollnotes.js";
 import { tsStashWrite } from "../model/rollnotes.js";
 import { finalizeNotes } from "../hooks.js";
@@ -82,7 +82,7 @@ import { localDraftTracks } from "../model/versions.js";
 import { idbDraftGet } from "../platform/storage.js";
 import { draftFingerprint, draftWrite, pushVersionDoc, musicSig } from "../model/versions.js";
 import { appConfirmImpl as appConfirm } from "../ui/chrome.js";
-import { isComposition } from "../model/provenance.js";
+import { isComposition, isCaptureKey } from "../model/provenance.js";
 import { isLocalDraft } from "../model/edits.js";
 import { saveDraft } from "../model/versions.js";
 import { parseMidi } from "../midi/parse.js";
@@ -384,6 +384,12 @@ export async function loadNotes() {
     const before = S.rollnotes.length;
     S.rollnotes = mergeLocalAdditions(S.rollnotes, S.songKey, S.fileFrame, S.song.ppq); // no file: null, the frame of what is there
     for (let i = before; i < S.rollnotes.length; i++) resolveNote(S.rollnotes[i]); // only the newly-merged ones need it — the rest were resolved above (finalizeNotes re-resolves all under the pickup anyway)
+    if (PLAYER && isCaptureKey(S.songKey)) {
+      const ends = [CONSOLE_OF.nsf, CONSOLE_OF.gbs].some(c => S.songKey.startsWith("albums/" + c + "/"));
+      let last = 0;
+      if (ends) for (const tr of S.song.tracks) for (const n of tr.notes) last = Math.max(last, n.t + n.d);
+      S.rollnotes = captureLoopsOne(S.rollnotes, last - S.song.ppq / 2); // half a beat: the loop note stands on a 16th
+    }
   }
   finalizeNotes();
   buildScoreModel(); // key regions may have changed spelling/signatures
