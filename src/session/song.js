@@ -65,7 +65,7 @@ import { setInfoImpl as setInfo } from "../ui/chrome.js";
 import { logDebugImpl as logDebug } from "../ui/chrome.js";
 import { legacyChopRepairSafe, readPublishedMid, auditSameMusic, auditIsPublishedView } from "./save-audit.js";
 import { seamRereadSoon } from "../import/capture.js";
-import { cfg, CONSOLE_OF } from "../platform/storage.js";
+import { cfg, CONSOLE_OF, idbNsfGet } from "../platform/storage.js";
 import { mergeLocalAdditions, markFileIds, captureLoopsOne } from "../model/rollnotes.js";
 import { lastSyncPrefer } from "../model/rollnotes.js";
 import { tsStashWrite } from "../model/rollnotes.js";
@@ -85,7 +85,7 @@ import { appConfirmImpl as appConfirm } from "../ui/chrome.js";
 import { isComposition, isCaptureKey } from "../model/provenance.js";
 import { isLocalDraft } from "../model/edits.js";
 import { saveDraft } from "../model/versions.js";
-import { parseMidi } from "../midi/parse.js";
+import { parseMidi, secToTick, tickToSec } from "../midi/parse.js";
 import { cmpBar } from "../ui/chrome.js";
 import { rangeSelRestore } from "../render/roll.js";
 import { stretchCache } from "../audio/clips.js";
@@ -335,6 +335,14 @@ export function finalizeNotesImpl() {
   editorAfterNotesChange(); // so does a docked annotation window (a song's notes landing, an undo that removed what it shows)
 }
 finalizeNotesImpl = prof("finalizeNotes", finalizeNotesImpl); // ?perf=1 attribution (docs/split-plan.md §2.4) — see state.js's prof()
+// A file may keep half a minute of silence before its song starts over: nobody waits that out between two songs. Past this
+// many seconds of rest the song ends at the last bar that has a note, as it always did.
+const CAPTURE_REST_SEC = 10;
+// what the device's record of a captured song's game says of it: {secs: its length (0: no record), chip}
+async function keptOf(key) {
+  const rec = await idbNsfGet(key.slice(0, key.lastIndexOf("/")).split("/").pop()), tr = rec && rec.tracks && rec.tracks[key.slice(key.lastIndexOf("/") + 1).replace(/\.mid$/i, "")];
+  return {secs: tr && tr.secs > 0 ? tr.secs : 0, chip: rec && rec.chip || Object.keys(CONSOLE_OF).find(c => key.startsWith("albums/" + CONSOLE_OF[c] + "/"))};
+}
 export async function loadNotes() {
   const gen = S.loadGen; // abandon if another song starts loading mid-fetch
   S.rollnotes = [];
@@ -385,10 +393,15 @@ export async function loadNotes() {
     S.rollnotes = mergeLocalAdditions(S.rollnotes, S.songKey, S.fileFrame, S.song.ppq); // no file: null, the frame of what is there
     for (let i = before; i < S.rollnotes.length; i++) resolveNote(S.rollnotes[i]); // only the newly-merged ones need it — the rest were resolved above (finalizeNotes re-resolves all under the pickup anyway)
     if (PLAYER && isCaptureKey(S.songKey)) {
-      const ends = [CONSOLE_OF.nsf, CONSOLE_OF.gbs].some(c => S.songKey.startsWith("albums/" + c + "/"));
+      // where the reading the device holds ends, for a console whose reading knows it (a SNES song's is only its tag's word)
+      const song = S.song, snes = S.songKey.startsWith("albums/" + CONSOLE_OF.spc + "/"), {secs, chip} = snes ? {} : await keptOf(S.songKey);
+      if (gen !== S.loadGen || S.song !== song) return;
       let last = 0;
-      if (ends) for (const tr of S.song.tracks) for (const n of tr.notes) last = Math.max(last, n.t + n.d);
-      S.rollnotes = captureLoopsOne(S.rollnotes, last - S.song.ppq / 2); // half a beat: the loop note stands on a 16th
+      for (const tr of song.tracks) for (const n of tr.notes) last = Math.max(last, n.t + n.d);
+      const at = secs ? secToTick(song, secs / S.playRate) : 0;
+      const end = at > last * 0.2 ? at : null; // one part can run on long past the song's repeat; far less than the notes is no song's length
+      song.capEnd = end && secs / S.playRate - tickToSec(song, last) <= CAPTURE_REST_SEC ? end : null; // currentLoop plays to it: the ruler's last bar can be longer
+      S.rollnotes = captureLoopsOne(S.rollnotes, chip === "nsf" || chip === "gbs" ? last : 0, end, {song, counted: chip === "psf" || chip === "psf2"});
     }
   }
   finalizeNotes();

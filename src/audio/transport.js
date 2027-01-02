@@ -71,7 +71,8 @@ export function currentLoop() { // "loop: B.Q" = at the anchor (jump point), ret
   // song — album play (below) uses it to decide whether repeating the
   // segment for extra passes means anything, or would just replay a
   // non-looping jingle and call it "two bars" (Josh, 2026-09-29)
-  const whole = {start: 0, end: tickToSec(S.song, S.songEndTick), looped: false};
+  // capEnd: where a captured song's reading ends (session/song.js, Retro Player); songEndTick is the end of its last bar
+  const whole = {start: 0, end: tickToSec(S.song, S.song.capEnd > 0 && !S.exporting ? S.song.capEnd : S.songEndTick), looped: false};
   if (S.exporting) return whole;
   const dir = S.rollnotes.find(n => n.loopTo !== undefined);
   if (!dir) return whole;
@@ -120,7 +121,7 @@ export function albumPrevIdx(idx, len) { return albumNextIdx(idx - 1, len); }
 export function albumEndSec(seg, wholeEnd, hasMaterial, passes = ALBUM_PASSES, cap = ALBUM_CAP_SEC) {
   const len = seg.end - seg.start;
   const end = hasMaterial && len > 0 ? seg.end + (passes - 1) * len : wholeEnd; // pass 1 = intro + body; each further pass = the body again
-  return Math.min(end, cap);
+  return Math.min(end, Math.max(cap, hasMaterial ? seg.end : wholeEnd)); // the cap is for the repeats: a song longer than it is never cut (to-do #4298)
 }
 
 export function playSec() { return playSecAt(S.audio.currentTime); } // current position on the song timeline, seconds
@@ -369,6 +370,8 @@ async function playInner(fromSec, opts, gen) {
   // intro; once through if nothing loops), then the next one loads
   S.albumEndAbs = null; S.albumFading = false;
   // ∞ passes (the player's loop count "∞"): no end at all — the song loops in hardware until Next
+  // and so does one without a loop note: the console's voice streams only what loopSeg says comes round (chip-stream.js chipSegments)
+  if (S.albumRun && !cycling && S.albumRun.passes === Infinity && !S.recording) S.loopSeg = {...S.loopSeg, looped: true};
   if (S.albumRun && !cycling && S.albumRun.passes !== Infinity) { // cycling: the song loops the cycle and the album waits
     const wi = S.schedEvents.findIndex(e => e.sec >= S.loopSeg.start);
     const hasMaterial = wi >= 0 && S.schedEvents[wi].sec < S.loopSeg.end;
@@ -378,7 +381,7 @@ async function playInner(fromSec, opts, gen) {
     // (any song with notes "has material"), so a sub-bar jingle played all
     // the way through TWO bars of it — mostly silence — before the album
     // moved on (Josh, 2026-09-29). Real loops keep their OST-CD convention.
-    S.albumEndAbs = albumEndSec(S.loopSeg, tickToSec(S.song, S.songEndTick), hasMaterial && !!S.loopSeg.looped, S.albumRun.passes) - S.playOffset;
+    S.albumEndAbs = albumEndSec(S.loopSeg, S.loopSeg.looped || !(S.song.capEnd > 0) ? tickToSec(S.song, S.songEndTick) : S.loopSeg.end, hasMaterial && !!S.loopSeg.looped, S.albumRun.passes) - S.playOffset;
     if (Number.isFinite(opts.albumRemain)) S.albumEndAbs = opts.albumRemain; // a fill's hold resumes mid-pass: the song still ends where it would have
   }
   applyLevels({resume: true}); // the song gain for what is about to sound (console / synth / clip), then every fader — audio/levels.js
