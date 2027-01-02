@@ -6804,6 +6804,9 @@ name one person's albums; this repo is public).
 ### Songs an older reader read wrong (src/import/read-again.js) — 2026-12-29
 
 Retro Player only (#3827). A kept album is read again once when its reader learned better (`readRev` on each stub).
+The old reading's loop note goes with it, whatever beat it names (`CAPTURE_LOOP`, model/rollnotes.js). Until 2027-01-02 one
+with half a beat ("loop: 2.4.5") stayed beside the new one and the song jumped back early (#4292); a device that holds such a
+pair is put right as the song opens (`captureLoopsOne`, from `loadNotes`, Retro Player only), and nothing is written for it.
 
 - **Why it could sound wrong.** The player renders a song with today's reader from the kept file, while the roll holds
   the old reader's notes. The new render's parts have other names ("ch 3 inst 16" against "ch 3 inst 10"), so

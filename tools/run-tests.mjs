@@ -22,6 +22,7 @@ const FILES = [
   "stems", // Stems export (night-roll#60)
   "formats", // one real file per accepted format + the guard (to-do #1993)
   "scopes", // the Retro Player's Scopes view (retro-player#16)
+  "loop-after-reread", // a song read again plays to its real end, whatever loop note the old reading left (to-do #4292)
   "retro-review", // what a new user's walk through the Retro Player found (to-do #2762)
   "blind-test", // the Retro Player's blind test: the round, the points, and no name given away (retro-player#25)
   "discover", "discover-catalogue", "discover-store", "catalogue-no-changes", // the Retro Player's Discover tab and the licences of its music (retro-player#28)

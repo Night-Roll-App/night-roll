@@ -21,6 +21,7 @@ import { folderOf } from "../model/catalog.js";
 import { draftOrderOf, effectOf, effectStub } from "../model/album-order.js";
 import { draftRead, draftWriteMarked } from "../model/versions.js";
 import { jobsFind, yieldTask } from "../model/jobs.js";
+import { CAPTURE_LOOP } from "../model/rollnotes.js";
 import { parseMidi } from "../midi/parse.js";
 import { CHIPS, chip, chipModules } from "../audio/chip.js";
 import { psfInflater } from "../audio/capcore.js";
@@ -393,11 +394,10 @@ async function readSong(a, k, abort) {
   if (abort()) throw new Error("stopped");
   if (!now || !now.capture || now.readRev >= readRevOf(k)) return "same";
   if (tr.secs != null && Math.abs(cap.secs - tr.secs) < 0.005 && JSON.stringify(tracks) === JSON.stringify(now.tracks)) { readMark(k, readRevOf(k)); return "same"; }
-  // the capture's own loop note (its place is the old song's) goes; every other annotation stays
+  // the capture's own loop note (its place is the old song's) goes, with one an earlier reading left; every other annotation stays
   let anns = []; try { anns = JSON.parse(songLS.getItem("ff1roll-notes-" + k) || "[]"); } catch (err) { anns = null; }
   if (Array.isArray(anns)) {
-    const at = anns.findIndex(n => n && /^loop: \d+(\.\d+)?$/.test(String(n.text || "")));
-    if (at >= 0) anns.splice(at, 1);
+    anns = anns.filter(n => !(n && CAPTURE_LOOP.test(String(n.text || ""))));
     if (cap.loopAnchor) anns.unshift({b1: cap.loopAnchor[0], q1: cap.loopAnchor[1], b2: null, q2: null, text: "loop: " + cap.loopTarget[0] + "." + cap.loopTarget[1]});
     if (anns.length) songLS.setItem("ff1roll-notes-" + k, JSON.stringify(anns)); else songLS.removeItem("ff1roll-notes-" + k);
   }

@@ -1009,6 +1009,22 @@ export function subtractTombstones(notes, key) {
   } catch (err) {}
   return notes;
 }
+// The loop note a capture writes by itself: "loop: 3", "loop: 3.3", and with half a beat "loop: 2.4.5".
+export const CAPTURE_LOOP = /^loop: \d+(?:\.\d+){0,2}$/;
+// The loop notes of a captured song on a player's device, as played: one. A song read again by a newer reader kept the old
+// reading's note beside the new one when it named half a beat (to-do #4292), and its bars, counted at the old tempo, lie
+// somewhere in the middle: the song jumped back from there. list: stored order, resolved (start in ticks); the newest reading
+// stands first. lastTick: where the last of its notes ends, for a console whose captures end where they loop
+// (NES, Game Boy): a loop note before that is no reading of this song. 0 for the others. Nothing is stored: every other
+// note stays, and so does the record.
+export function captureLoopsOne(list, lastTick) {
+  let had = false;
+  return list.filter(n => {
+    if (!CAPTURE_LOOP.test(String(n.text || ""))) return true;
+    if (had || n.start < lastTick) return false;
+    return had = true;
+  });
+}
 // this device's local (never-synced) additions, merged onto `notes` in place
 // (and returned) — factored out of loadNotes' local-notes loop, same re-
 // derivation (track:/audio:/tempo:/timesig: directives, key: flag) so an

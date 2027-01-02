@@ -1,0 +1,1 @@
+- Retro Player: a Nintendo song that was read again by the new version plays all the way to its end again. It could jump back to the beginning about ten seconds early, because the old reading's loop point stayed beside the new one. Songs already on a device are right the next time they are played.
