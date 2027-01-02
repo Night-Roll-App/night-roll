@@ -24,7 +24,7 @@ import { jobsFind, yieldTask } from "../model/jobs.js";
 import { CAPTURE_LOOP } from "../model/rollnotes.js";
 import { parseMidi } from "../midi/parse.js";
 import { CHIPS, chip, chipModules } from "../audio/chip.js";
-import { psfInflater } from "../audio/capcore.js";
+import { CAP_MOST_SEC, psfInflater, taggedSecs } from "../audio/capcore.js";
 import { loudAlbumDrop, loudCacheSlot, loudCacheSlotOld } from "../audio/levels.js";
 import { loudFileHash } from "../audio/loudness.js";
 import { play, stop } from "../audio/transport.js";
@@ -60,8 +60,9 @@ import { impCheckStale } from "./import-check.js";
 // with such a note are read again.
 // Super Nintendo (revision 1, #4103): a sample whose loop holds a broken number of its cycles stood octaves too low, partly
 // under the roll. Only the songs with such a note are read again; their sound is the same, so its measured loudness stays.
-export const IMP_READ_REV = 1, IMP_N64_REV = 3, IMP_PSX_REV = 3, IMP_PS2_REV = 2;
-export const readRevOfChip = c => c === "usf" ? IMP_N64_REV : c === "psf" ? IMP_PSX_REV : c === "psf2" ? IMP_PS2_REV : IMP_READ_REV;
+// Revision 2 (#4298): a song its file says is longer than five minutes was cut there. Only those are read again.
+export const IMP_READ_REV = 1, IMP_N64_REV = 3, IMP_PSX_REV = 3, IMP_PS2_REV = 2, IMP_SPC_REV = 2;
+export const readRevOfChip = c => c === "spc" ? IMP_SPC_REV : c === "usf" ? IMP_N64_REV : c === "psf" ? IMP_PSX_REV : c === "psf2" ? IMP_PS2_REV : IMP_READ_REV;
 const impReadOnce = async (sess, bytes, parsed, slot, secs, stated, abort) => {
   const w = await capWorkerCapture(sess, {bytes, fileName: "", slot, secs, stated}, () => {}, abort);
   return w ? w.cap : captureChipTrack(sess.chip, sess.M, parsed, slot, secs, null, stated);
@@ -83,7 +84,9 @@ async function impReadSlotAgain(sess, tr, key, abort) {
 // (capture.js impCaptureRun: the length its tag states, else the one it was captured at)
 async function impReadSpcAgain(sess, tr, key, abort) {
   const M = sess.M, parsed = M.parseSPC(tr.bytes), len = parsed.tags && parsed.tags.seconds || 0;
-  const secs = Math.max(12, Math.min(300, Math.ceil(len ? len + 1 : tr.secs || 75)));
+  const secs = taggedSecs(len || (tr.secs || 75) - 1);
+  if (secs > CAP_MOST_SEC && (tr.secs || 0) < secs - 1) return impReadOnce(sess, tr.bytes, parsed, 1, secs, 0, abort);
+  if (((stubOf(key) || {}).readRev || 0) >= 1) return "same";
   const heard = await M.runSPCAsync(parsed, secs, () => { if (abort()) throw new Error("stopped"); }, 12);
   return await M.spcRepitched(heard) ? impReadOnce(sess, tr.bytes, parsed, 1, secs, 0, abort) : "same";
 }

@@ -1045,7 +1045,8 @@ else `scanAKAO` → prefer the sequence inside the mini's own range →
 `akaoNotes`; the PSX `makeMidi(result)` writes the file (conductor
 with the tempo map and meters, a track per voice, drums split to
 channel 10); bpm = the first tempo, seconds from the tempo map, the
-sequence's loop → `loop:` annotation in the sequence's meter; the
+sequence's loop → `loop:` annotation in 4/4, whatever meter it names
+(#4298: the ruler a captured song opens on), to the tick; the
 reader's warnings go to the row's tooltip, the console and a "· N
 notes" suffix. `keepBytes: false` (no renderer, nothing stored or
 uploaded); `parseMidi(buf, {trust: true})` for imports (and for
@@ -6807,6 +6808,23 @@ Retro Player only (#3827). A kept album is read again once when its reader learn
 The old reading's loop note goes with it, whatever beat it names (`CAPTURE_LOOP`, model/rollnotes.js). Until 2027-01-02 one
 with half a beat ("loop: 2.4.5") stayed beside the new one and the song jumped back early (#4292); a device that holds such a
 pair is put right as the song opens (`captureLoopsOne`, from `loadNotes`, Retro Player only), and nothing is written for it.
+
+**Where a captured song ends and repeats (#4298, Retro Player).** The device's record of a game holds each song's length
+(`tracks[song].secs`), written with every reading; `loadNotes` puts it on the song as `S.song.capEnd` (ticks) and
+`currentLoop` plays to it. `songEndTick` stays the end of the last bar, for the screen only: a song that repeats from its
+start went on to that bar's end and came back up to a bar late.
+
+| Console | its loop comes from | its end | a loop note is |
+|---|---|---|---|
+| NES, Game Boy | the notes (two equal passes) | where the second pass begins; no loop: its list's length, else 150 s | in 4/4, at the length |
+| Super Nintendo | never searched, no note | the length in its tag, up to 15 minutes (`taggedSecs`; 5 until 2027-01-02, reader revision 2 reads those again) | none |
+| PlayStation 1 and 2 | the sequence's own loop | its loop's end | 4/4; until 2027-01-02 in the meter the file names |
+| Nintendo 64 | the sequence's first jump back | that jump | in 4/4 |
+| Genesis | the log's loop point | the log's end | in 4/4 |
+
+`captureLoopsOne` therefore drops a note that stands past the length (a lone note an older reading left), and reads a
+PlayStation note in the count that puts it at the length: 4/4, the song's meter, or, for a file that opens with one short
+bar, that bar's. An album run's five-minute cap (`ALBUM_CAP_SEC`) ends repeats, never the first time through.
 
 - **Why it could sound wrong.** The player renders a song with today's reader from the kept file, while the roll holds
   the old reader's notes. The new render's parts have other names ("ch 3 inst 16" against "ch 3 inst 10"), so

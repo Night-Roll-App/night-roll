@@ -20,7 +20,7 @@ import { ghHeaders } from "../audio/chip.js";
 import { midiBase64 } from "../audio/bounce.js";
 import { chipModules } from "../audio/chip.js";
 import { CHIPS } from "../audio/chip.js";
-import { captureTrackCore } from "../audio/capcore.js";
+import { captureTrackCore, searchedSecs, taggedSecs } from "../audio/capcore.js";
 import { capWorkerCapture, capWorkerStop } from "./capwork.js";
 import { impCheckAdd, impCheckSay, impCheckBad } from "./import-check.js";
 import { logErrImpl as logErr } from "../ui/chrome.js";
@@ -713,7 +713,7 @@ export async function impCaptureRun(sess, n, api, i) {
   const meta = (sess.trackList || []).find(e => e.n === n);
   const isJingle = meta && meta.len && meta.len <= 22;
   const tagged = !!CHIPS[sess.chip || "nsf"].tagged;
-  if (meta && meta.len) secs = tagged ? Math.max(12, Math.min(300, Math.ceil(meta.len + 1))) : Math.max(12, Math.min(300, Math.ceil(meta.len * 2.5 + 4)));
+  if (meta && meta.len) secs = tagged ? taggedSecs(meta.len) : searchedSecs(meta.len);
   const row = sess.rows[n];
   const slot = row.slot != null ? row.slot : n; // the song index inside the row's own chip file (impRowId: the row id is offset + slot)
   // a row of a set's non-first file: its own archive path (chipExtraVault),

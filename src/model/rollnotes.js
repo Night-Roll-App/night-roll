@@ -1011,19 +1011,39 @@ export function subtractTombstones(notes, key) {
 }
 // The loop note a capture writes by itself: "loop: 3", "loop: 3.3", and with half a beat "loop: 2.4.5".
 export const CAPTURE_LOOP = /^loop: \d+(?:\.\d+){0,2}$/;
-// The loop notes of a captured song on a player's device, as played: one. A song read again by a newer reader kept the old
-// reading's note beside the new one when it named half a beat (to-do #4292), and its bars, counted at the old tempo, lie
-// somewhere in the middle: the song jumped back from there. list: stored order, resolved (start in ticks); the newest reading
-// stands first. lastTick: where the last of its notes ends, for a console whose captures end where they loop
-// (NES, Game Boy): a loop note before that is no reading of this song. 0 for the others. Nothing is stored: every other
-// note stays, and so does the record.
-export function captureLoopsOne(list, lastTick) {
+// The loop note of a captured song on a player's device, as played: one, and only where the song ends (to-dos #4292, #4298).
+// A song read again by a newer reader could keep the old reading's note, beside the new one or alone, and its bars, counted
+// at the old tempo, lie somewhere else. And a PlayStation note was counted in the meter its file names, while the ruler is
+// 4/4 until a person says otherwise, so a song in 3/4 came back a third too far on.
+// list: stored order, resolved (start in ticks); the newest reading stands first. song: the open one (ppq, timesig).
+// endTick: where the reading the store holds ends (null: not known): no loop note stands after it. lastTick: where the last
+// of its notes ends, for a console whose captures end where they loop (NES, Game Boy): none stands before it. 0 for the
+// others. counted: its reader wrote the note in the file's own meter (PlayStation 1 and 2, until 2027-01-02). Of a file that
+// opens with a short bar the song keeps the meter after it, while the note was counted in the short one: then the meter
+// that puts the note at the end is the one it was counted in.
+// → the list with that one loop note, in the ruler's 4/4. Nothing is stored: the record stays as it is.
+const LOOP_METERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 12].flatMap(num => [4, 8, 2, 16, 32].map(den => [num, den]));
+export function captureLoopsOne(list, lastTick, endTick = null, {song = S.song, counted = false} = {}) {
+  const ppq = song ? song.ppq : 0, slack = ppq / 2; // half a beat: the note stands on a 16th
+  const ts = song && song.timesig || [4, 4], frames = counted && endTick !== null ? [[4, 4], ts] : [[4, 4]];
   let had = false;
-  return list.filter(n => {
-    if (!CAPTURE_LOOP.test(String(n.text || ""))) return true;
-    if (had || n.start < lastTick) return false;
-    return had = true;
-  });
+  const out = [];
+  for (const n of list) {
+    const m = CAPTURE_LOOP.test(String(n.text || "")) && String(n.text).match(/^loop: (\d+)(?:\.(\d+(?:\.\d+)?))?$/);
+    if (!m) { out.push(n); continue; }
+    if (had) continue;
+    const beats = (bar, q, [num, den]) => ((bar - 1) * num + q - 1) * 4 / den;
+    const read = f => ({at: beats(n.b1, n.q1 || 1, f), to: beats(+m[1], m[2] ? +m[2] : 1, f), plain: f[0] === 4 && f[1] === 4});
+    const off = r => endTick === null ? 0 : Math.abs(r.at * ppq - endTick), nearest = rs => rs.reduce((x, r) => !x || off(r) < off(x) - 1e-6 ? r : x, null);
+    let best = nearest(frames.map(read).filter(r => endTick === null || r.at * ppq <= endTick + slack));
+    if (!best && frames.length > 1) best = nearest(LOOP_METERS.map(read).filter(r => off(r) <= slack));
+    if (!best || best.at * ppq < lastTick - slack) continue;
+    had = true;
+    if (best.plain) { out.push(n); continue; }
+    const bq = b => [Math.floor(b / 4 + 1e-9) + 1, +(b - Math.floor(b / 4 + 1e-9) * 4 + 1).toFixed(4)], [b1, q1] = bq(best.at), [tb, tq] = bq(best.to);
+    out.push({...n, b1, q1, start: best.at * ppq, text: "loop: " + tb + "." + tq});
+  }
+  return out;
 }
 // this device's local (never-synced) additions, merged onto `notes` in place
 // (and returned) — factored out of loadNotes' local-notes loop, same re-

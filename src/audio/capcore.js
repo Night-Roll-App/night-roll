@@ -24,12 +24,13 @@ export async function sonySeqCapture(M, kind, result, rate, renderOne, onProgres
   const tm = sq.tempoMap && sq.tempoMap.length ? sq.tempoMap : [{tick: 0, usq: 500000}];
   const secAt = tick => { let sec = 0; for (let i = 0; i < tm.length; i++) { const next = i + 1 < tm.length ? Math.min(tm[i + 1].tick, tick) : tick; if (next > tm[i].tick) sec += (next - tm[i].tick) / ppq * tm[i].usq / 1e6; if (tick <= (i + 1 < tm.length ? tm[i + 1].tick : Infinity)) break; } return sec; };
   const endTick = Math.max(sq.loop ? sq.loop.end : 0, ...result.notes.map(n => n.endTick || n.tick));
-  const ts = sq.timeSigs && sq.timeSigs[0] || {num: 4, den: 4};
-  const beatTicks = ppq * 4 / ts.den, barBeats = ts.num;
-  const bq = tick => { const b = tick / beatTicks; return [Math.floor(b / barBeats) + 1, Math.round((b - Math.floor(b / barBeats) * barBeats) * 4) / 4 + 1]; };
-  const loops = !!sq.loop;
+  // bar and beat in 4/4 whatever meter the file names: that is the ruler a captured song opens on, and its notes are read
+  // on it (to-do #4298: counted in the file's 3/4, a song came back a third too far on). To the tick: a loop that starts
+  // off the 16ths repeats in time.
+  const bq = tick => { const b = tick / ppq, bar = Math.floor(b / 4); return [bar + 1, +(b - bar * 4 + 1).toFixed(4)]; };
+  const loops = !!sq.loop; // from the start: no note says where it ends, the length does, and a last note may ring on over it
   if (onProgress) onProgress(1);
-  return {bytes, bpm: Math.round(6e7 / tm[0].usq * 100) / 100, secs: secAt(endTick), looped: loops, snapped: true,
+  return {bytes, bpm: Math.round(6e7 / tm[0].usq * 100) / 100, secs: secAt(loops && !(sq.loop.start > 0) ? sq.loop.end : endTick), looped: loops, snapped: true,
           loopAnchor: loops && sq.loop.start > 0 ? bq(sq.loop.end) : null, loopTarget: loops && sq.loop.start > 0 ? bq(sq.loop.start) : null,
           warnings: [...(sq.warnings || []), ...shiftWarnings, ...extraWarnings]};
 }
@@ -53,6 +54,12 @@ export function psfInflater() { // a PSF program is zlib-deflated: the browser's
     }
     : null;
 }
+// how long a capture may run: a console whose loop is searched, and one whose file states its length (a Super Nintendo song;
+// 300 cut the long endings and battles in the middle, to-do #4298). Seconds.
+export const CAP_MOST_SEC = 300, TAGGED_MOST_SEC = 900;
+export const taggedSecs = len => Math.max(12, Math.min(TAGGED_MOST_SEC, Math.ceil(len + 1)));
+// a song whose loop is searched: room for two passes of the length its list gives, and never less than that length
+export const searchedSecs = len => Math.max(12, Math.min(Math.max(CAP_MOST_SEC, Math.min(TAGGED_MOST_SEC, Math.ceil(len + 2))), Math.ceil(len * 2.5 + 4)));
 export const NO_LOOP_CAP_SEC = 150; // a capture that found no loop and whose file states no length ends here (game-music-emu's default play length)
 export async function captureTrackCore(spec, M, nsf, track, seconds, onProgress, statedSecs = 0, stage = (name, f) => f()) { // spec: the kind's hooks (CAP_KINDS[kind], or the page's CHIPS[kind] — the same functions); stage: impStage on the page
   // async runner yields to the event loop — a 300s emulation as one sync
@@ -242,6 +249,12 @@ export const CAP_KINDS = {
           }
           const bq = tick => { const b = tick / tpb; return [Math.floor(b / 4) + 1, Math.round((b - Math.floor(b / 4) * 4) * 4) / 4 + 1]; };
           const loops = !!res.loop;
+          // a song that repeats from its start has no loop note: its length says where (a part that does not repeat can run on past it)
+          let length = res.seconds;
+          if (loops && !(res.loop.tick > 0) && res.tempos && res.tempos.length) {
+            length = 0;
+            res.tempos.forEach((t, i) => { const to = Math.min(res.loop.at, i + 1 < res.tempos.length ? res.tempos[i + 1].tick : Infinity); if (to > t.tick) length += (to - t.tick) / tpb * 60 / t.bpm; });
+          }
           const warnings = [];
           if (res.truncated) warnings.push("stopped at the length cap");
           if (res.selfModified) warnings.push("the sequence rewrites itself while playing");
@@ -250,7 +263,7 @@ export const CAP_KINDS = {
           for (const w of res.warnings || []) warnings.push(w); // toMidi's kit guess: which drum index became which GM drum
           for (const w of shiftWarnings) warnings.push(w);
           if (onProgress) onProgress(1);
-          return {bytes, bpm: res.tempos && res.tempos[0] ? res.tempos[0].bpm : 120, secs: res.seconds, looped: loops, snapped: true,
+          return {bytes, bpm: res.tempos && res.tempos[0] ? res.tempos[0].bpm : 120, secs: length, looped: loops, snapped: true,
                   loopAnchor: loops && res.loop.tick > 0 ? bq(res.loop.at) : null, loopTarget: loops && res.loop.tick > 0 ? bq(res.loop.tick) : null, warnings};
         }},
 };

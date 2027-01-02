@@ -1,0 +1,1 @@
+- Retro Player: songs of every console end and repeat where they should. PlayStation songs that are not in 4/4 came back from the wrong place, songs that repeat from their start came back up to a bar late, a few old Nintendo loop points are no longer followed, and Super Nintendo songs longer than five minutes play to their end. Nothing has to be imported again.
