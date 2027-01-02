@@ -42,6 +42,7 @@ test("PlayStation: a file that opens with a short bar, its note counted in that 
   const app = await player();
   assert.deepEqual(await opened(app, "ps1", 20, song(40), [note(41, 1, "9.1")]), [true, 4, 20]);
   assert.deepEqual(await opened(app, "ps1", 20, song(40), [note(21, 1, "5.1")]), [true, 4, 20]);
+  assert.deepEqual(await opened(app, "ps2", 21.5, song(43), [note(41, 1, "9.1")]), [true, 4, 20], "a last note rings on over the repeat");
 });
 
 test("one old loop note, left alone and past the song's end, is not followed", async () => {
@@ -54,17 +55,22 @@ test("a song that repeats from its start does so at its own end, in the middle o
   assert.deepEqual(await opened(app, "n64", 19, song(38), []), [false, 0, 19]);
   assert.deepEqual(await opened(app, "nes", 23.5, song(38), []), [false, 0, 23.5]);
   assert.deepEqual(await opened(app, "snes", 19, song(38), []), [false, 0, 20], "a Super Nintendo song's length is its tag's: as before");
+  assert.deepEqual(await opened(app, "ps2", 10, song(38), []), [false, 0, 10], "one part runs on past the repeat");
+  assert.deepEqual(await opened(app, "ps2", 49, song(38), []), [false, 0, 20], "half a minute of silence is not waited out");
 });
 
 test("the PlayStation reader counts its loop note in 4/4, to the tick, whatever meter the file names", async () => {
   const M = {channelGroups: () => [], applySoundingOffsets: () => [], makeMidi: () => new Uint8Array(4)};
-  const read = (start, end, last) => core.sonySeqCapture(M, "psf", {notes: [{tick: 0, endTick: last}], seq: {ppq: 48, tempoMap: [{tick: 0, usq: 500000}], timeSigs: [{tick: 0, num: 3, den: 4}], loop: {start, end, count: 127}}}, 44100, null, null, []);
+  const read = (start, end, last, count = 127) => core.sonySeqCapture(M, "psf", {notes: [{tick: 0, endTick: 48}, {tick: last - 48, endTick: last}], seq: {ppq: 48, tempoMap: [{tick: 0, usq: 500000}], timeSigs: [{tick: 0, num: 3, den: 4}], loop: {start, end, count}}}, 44100, null, null, []);
   const cap = await read(8 * 48, 40 * 48, 40 * 48);
   assert.deepEqual([cap.loopAnchor, cap.loopTarget], [[11, 1], [3, 1]]);
   const odd = await read(8 * 48 + 5, 40 * 48 + 5, 41 * 48), at = a => (a[0] - 1) * 4 + a[1] - 1;
   assert.ok(Math.abs(at(odd.loopTarget) * 48 - 389) < 0.01 && Math.abs(at(odd.loopAnchor) * 48 - 1925) < 0.01);
   const whole = await read(0, 40 * 48, 43 * 48);
   assert.deepEqual([whole.looped, whole.loopAnchor, whole.secs], [true, null, 20], "its last note rings on over the repeat");
+  const passage = await read(0, 8 * 48, 40 * 48, 8);
+  assert.deepEqual([passage.looped, passage.loopAnchor, passage.secs], [false, null, 20], "a passage played eight times in the middle is not the song's loop");
+  assert.equal((await read(0, 40 * 48, 40 * 48, 20)).looped, true);
 });
 
 test("a song longer than five minutes: captured to its end, and not cut in an album", async () => {

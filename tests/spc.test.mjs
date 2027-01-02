@@ -281,8 +281,8 @@ test("Super Nintendo songs on a device: one whose notes stood octaves low is rea
   const read = async b => JSON.parse(await app.run(`(async () => { const k = "albums/snes/made-up/${b}.mid", d = await draftRead(k); return JSON.stringify([d.title, d.order, d.composerUser, d.effectUser, JSON.parse(songLS.getItem("ff1roll-notes-" + k)).map(a => a.text), !!songLS.getItem(loudCacheSlot(k)), d.readRev || 0, [...new Set(d.tracks.flatMap(t => t.notes.map(n => n.p)))]]); })()`));
   const his = b => ["His " + b, 2, "Him", "song", ["his note"], true];
   assert.equal(await app.run("impReaderBackfill()"), 1);
-  assert.deepEqual(await read("low"), [...his("low"), 1, TEST_MELODY_MIDI]);
-  assert.deepEqual(await read("right"), [...his("right"), 1, [15]], "nothing of it changes");
+  assert.deepEqual(await read("low"), [...his("low"), 2, TEST_MELODY_MIDI]);
+  assert.deepEqual(await read("right"), [...his("right"), 2, [15]], "nothing of it changes");
   assert.deepEqual(await read("his-copy"), [...his("his-copy"), 0, [15]], "a song that is his own, not a capture, is not touched");
   assert.equal(await app.run("impReaderBackfill()"), 0, "once");
 });
@@ -311,7 +311,7 @@ test("a full store: a song that cannot be marked as looked at still plays, and i
     assert.ok(app.run("__refused") > 0, "the mark was refused");
     app.run("songLS.setItem = __set"); // room again: the whole pass, as at a start
     await app.run("impReaderBackfill()");
-    assert.deepEqual([looks, app.run(`JSON.parse(songLS.getItem(draftStoreKey("${k}"))).readRev`)], [2, 1], b);
+    assert.deepEqual([looks, app.run(`JSON.parse(songLS.getItem(draftStoreKey("${k}"))).readRev`)], [2, 2], b);
   }
 });
 

@@ -28,8 +28,10 @@ export async function sonySeqCapture(M, kind, result, rate, renderOne, onProgres
   // on it (to-do #4298: counted in the file's 3/4, a song came back a third too far on). To the tick: a loop that starts
   // off the 16ths repeats in time.
   const bq = tick => { const b = tick / ppq, bar = Math.floor(b / 4); return [bar + 1, +(b - bar * 4 + 1).toFixed(4)]; };
-  const loops = !!sq.loop; // from the start: no note says where it ends, the length does, and a last note may ring on over it
+  // a passage that is repeated a number of times, with more of the song after it, is not where the song comes round
+  const loops = !!sq.loop && !(sq.loop.count > 0 && sq.loop.count < 127 && result.notes.some(n => n.tick > sq.loop.end));
   if (onProgress) onProgress(1);
+  // from the start: no note says where it comes round, the length does, and a last note may ring on over it
   return {bytes, bpm: Math.round(6e7 / tm[0].usq * 100) / 100, secs: secAt(loops && !(sq.loop.start > 0) ? sq.loop.end : endTick), looped: loops, snapped: true,
           loopAnchor: loops && sq.loop.start > 0 ? bq(sq.loop.end) : null, loopTarget: loops && sq.loop.start > 0 ? bq(sq.loop.start) : null,
           warnings: [...(sq.warnings || []), ...shiftWarnings, ...extraWarnings]};
@@ -252,8 +254,9 @@ export const CAP_KINDS = {
           // a song that repeats from its start has no loop note: its length says where (a part that does not repeat can run on past it)
           let length = res.seconds;
           if (loops && !(res.loop.tick > 0) && res.tempos && res.tempos.length) {
-            length = 0;
-            res.tempos.forEach((t, i) => { const to = Math.min(res.loop.at, i + 1 < res.tempos.length ? res.tempos[i + 1].tick : Infinity); if (to > t.tick) length += (to - t.tick) / tpb * 60 / t.bpm; });
+            let at = 0;
+            res.tempos.forEach((t, i) => { const to = Math.min(res.loop.at, i + 1 < res.tempos.length ? res.tempos[i + 1].tick : Infinity); if (to > t.tick) at += (to - t.tick) / tpb * 60 / t.bpm; });
+            if (at > length * 0.8) length = at; // far less: that loop is one part's, and the others play on
           }
           const warnings = [];
           if (res.truncated) warnings.push("stopped at the length cap");

@@ -1036,7 +1036,11 @@ export function captureLoopsOne(list, lastTick, endTick = null, {song = S.song, 
     const read = f => ({at: beats(n.b1, n.q1 || 1, f), to: beats(+m[1], m[2] ? +m[2] : 1, f), plain: f[0] === 4 && f[1] === 4});
     const off = r => endTick === null ? 0 : Math.abs(r.at * ppq - endTick), nearest = rs => rs.reduce((x, r) => !x || off(r) < off(x) - 1e-6 ? r : x, null);
     let best = nearest(frames.map(read).filter(r => endTick === null || r.at * ppq <= endTick + slack));
-    if (!best && frames.length > 1) best = nearest(LOOP_METERS.map(read).filter(r => off(r) <= slack));
+    if (!best && frames.length > 1) {
+      const all = LOOP_METERS.map(f => ({...read(f), den: f[1]})), before = r => endTick - r.at * ppq;
+      best = nearest(all.filter(r => off(r) <= slack))
+        || nearest(all.filter(r => r.den !== 2 && r.den < 16 && before(r) >= -slack && before(r) <= 4.5 * ppq)); // a last note rings on over the repeat, and the reading ends with it
+    }
     if (!best || best.at * ppq < lastTick - slack) continue;
     had = true;
     if (best.plain) { out.push(n); continue; }
